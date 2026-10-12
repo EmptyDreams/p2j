@@ -4,7 +4,7 @@ import top.kmar.p2j.abi.PhpClass;
 
 import java.util.Map;
 
-public abstract class PhpObject {
+public abstract class PhpObject implements IPhpData {
 
     private Map<String, Object> dynamicProperties;
 
@@ -14,6 +14,26 @@ public abstract class PhpObject {
 
     public int compare(PhpObject other) {
         return 0;
+    }
+
+    @Override
+    public boolean toBoolean() {
+        throw new UnsupportedOperationException("PHP object boolean conversion is not implemented");
+    }
+
+    @Override
+    public long toLong() {
+        throw new UnsupportedOperationException("PHP object integer conversion is not implemented");
+    }
+
+    @Override
+    public double toDouble() {
+        throw new UnsupportedOperationException("PHP object float conversion is not implemented");
+    }
+
+    @Override
+    public PhpObject copy() {
+        return this;
     }
 
 }

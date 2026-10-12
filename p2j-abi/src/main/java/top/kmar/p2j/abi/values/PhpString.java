@@ -1,6 +1,7 @@
 package top.kmar.p2j.abi.values;
 
-public class PhpString {
+/** 逻辑上不可变的 PHP 字节字符串；存储和解析尚未实现。 */
+public class PhpString implements IPhpData {
 
     /**
      * 标记指定缓存是否已经计算出来
@@ -10,15 +11,12 @@ public class PhpString {
     private int cacheBitMap = 0;
     private long longCache = 0;
 
-    public boolean isNumeric() {
-        return false;
-    }
-
     public boolean isEmpty() {
         // TODO: 根据底层字节长度判断。
         throw new UnsupportedOperationException("PHP string emptiness is not implemented");
     }
 
+    @Override
     public boolean toBoolean() {
         // TODO: 仅空字符串和单字节字符串 "0" 转换为 false。
         throw new UnsupportedOperationException("PHP string boolean conversion is not implemented");
@@ -36,26 +34,26 @@ public class PhpString {
         throw new UnsupportedOperationException("PHP loose string comparison is not implemented");
     }
 
+    @Override
     public long toLong() {
         initNumCache();
         if ((cacheBitMap & 0b1) != 0) {
             return longCache;
         } else if ((cacheBitMap & 0b10) != 0) {
             return (long) Double.longBitsToDouble(longCache);
-        } else {
-            throw new AssertionError();
         }
+        throw new AssertionError();
     }
 
+    @Override
     public double toDouble() {
         initNumCache();
         if ((cacheBitMap & 0b10) != 0) {
             return Double.longBitsToDouble(longCache);
         } else if ((cacheBitMap & 0b1) != 0) {
             return longCache;
-        } else {
-            throw new AssertionError();
         }
+        throw new AssertionError();
     }
 
     private void initNumCache() {
@@ -66,8 +64,19 @@ public class PhpString {
         longCache = 1;
     }
 
+    /** 同类型入口与 IPhpData.compare 保持相同的 PHP 比较语义。 */
     public int compare(PhpString other) {
-        return 0;
+        return compareLoose(other);
+    }
+
+    @Override
+    public PhpString toPhpString() {
+        return this;
+    }
+
+    @Override
+    public PhpString copy() {
+        return this;
     }
 
 }
