@@ -1,5 +1,7 @@
 package top.kmar.p2j.abi.values;
 
+import top.kmar.p2j.abi.values.string.PhpString;
+
 import java.util.Objects;
 
 /** PHP 7.2 的跨类型比较规则，不可作为 Java 排序比较器使用。 */

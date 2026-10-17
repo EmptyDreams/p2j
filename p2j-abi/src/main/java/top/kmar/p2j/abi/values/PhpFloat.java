@@ -1,5 +1,7 @@
 package top.kmar.p2j.abi.values;
 
+import top.kmar.p2j.abi.values.string.PhpString;
+
 /** 不可变的双精度 PHP 浮点数。 */
 public final class PhpFloat implements IPhpData {
 

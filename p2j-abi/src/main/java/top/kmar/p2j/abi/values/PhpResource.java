@@ -1,5 +1,7 @@
 package top.kmar.p2j.abi.values;
 
+import top.kmar.p2j.abi.values.string.PhpString;
+
 public class PhpResource implements IPhpData {
 
     @Override

@@ -1,5 +1,7 @@
 package top.kmar.p2j.abi.values;
 
+import top.kmar.p2j.abi.values.string.PhpString;
+
 /**
  * PHP 值的数据与类型行为；可变的变量值单元由 {@link PhpValue} 管理。
  *
@@ -32,8 +34,7 @@ public interface IPhpData {
     /**
      * 普通赋值所用的数据拷贝，不修改当前值。
      *
-     * <p>不可变值返回自身；对象和资源保留身份；数组返回共享底层存储的新句柄，
-     * 后续写入时分离存储。调用方在 {@link PhpValue#set(IPhpData)} 之前执行此方法。
+     * <p>不可变值返回自身；可变值允许返回浅复制结果，但必须保证修改新旧对象之间不互相影响。
      */
     IPhpData copy();
 

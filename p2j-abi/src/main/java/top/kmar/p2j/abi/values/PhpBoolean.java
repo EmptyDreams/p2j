@@ -1,5 +1,7 @@
 package top.kmar.p2j.abi.values;
 
+import top.kmar.p2j.abi.values.string.PhpString;
+
 /** 不可变的 PHP 布尔值。 */
 public final class PhpBoolean implements IPhpData {
 

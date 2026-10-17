@@ -1,5 +1,7 @@
 package top.kmar.p2j.abi.values;
 
+import top.kmar.p2j.abi.values.string.PhpString;
+
 /** PHP 数组句柄；数组存储、元素操作和写时复制尚未实现。 */
 public class PhpArray implements IPhpData {
 
