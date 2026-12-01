@@ -1,0 +1,55 @@
+翻译自 PHP 7.2，固定源版本为 php-7.2.34。
+
+PhpStringSearch.java
+  来源：Zend/zend_operators.h 和 Zend/zend_operators.c
+  函数：zend_memnstr、zend_memnrstr、zend_memrchr、
+        zend_memnstr_ex_pre、zend_memnstr_ex、zend_memnrstr_ex
+  https://github.com/php/php-src/blob/php-7.2.34/Zend/zend_operators.h
+  https://github.com/php/php-src/blob/php-7.2.34/Zend/zend_operators.c
+  Copyright (c) 1998-2018 Zend Technologies Ltd. (http://www.zend.com)
+  Authors: Andi Gutmans, Zeev Suraski, Dmitry Stogov.
+  许可：Zend Engine License 2.00，见 LICENSE.ZEND。
+  许可文本参考：https://spdx.org/licenses/Zend-2.0.html
+
+PhpStringBuffer.java 中的替换算法
+  来源：ext/standard/string.c
+  函数：php_char_to_str_ex（大小写敏感分支）、php_str_to_str_ex、
+        str_replace 的空模式分支、substr_replace 的字符串复制分支
+  https://github.com/php/php-src/blob/php-7.2.34/ext/standard/string.c
+  Copyright (c) 1997-2018 The PHP Group.
+  Authors: Rasmus Lerdorf, Stig Sæther Bakken, Zeev Suraski.
+  许可：PHP License 3.01，见 LICENSE.PHP。
+  https://github.com/php/php-src/blob/php-7.2.34/LICENSE
+
+Java 适配：
+  指针转换为数组下标，NULL 匹配转换为 -1；操作有效字节区间；
+  跳跃表以 byte & 0xff 索引，处理整数溢出并复用预处理表；
+  替换结果接入本项目的写时复制规则，额外提供替换次数；
+  区间替换采用 [from, to)，调用层负责 PHP 参数转换和诊断。
+
+Required acknowledgments:
+"This product includes PHP software, freely available from
+<http://www.php.net/software/>".
+"This product includes the Zend Engine, freely available at http://www.zend.com"
+"The Zend Engine is freely available at http://www.zend.com"
+
+PhpStringNumeric.java
+  来源：Zend/zend_operators.c、Zend/zend_operators.h（php-7.2.34）
+  函数：_is_numeric_string_ex、zendi_smart_strcmp、zend_dval_to_lval_cap
+  https://github.com/php/php-src/blob/php-7.2.34/Zend/zend_operators.c
+  https://github.com/php/php-src/blob/php-7.2.34/Zend/zend_operators.h
+  Copyright (c) 1998-2018 Zend Technologies Ltd.
+  Authors: Andi Gutmans, Zeev Suraski, Dmitry Stogov.
+  许可：Zend Engine License 2.00，见 LICENSE.ZEND。
+  Java 适配：指针改下标，静默前缀扫描与按需数值计算分离；保留整数
+  溢出标记、十九位边界检查及比较回退，常见十进制数使用精确十次幂乘除。
+
+PhpStringDecimal.java
+  来源：Zend/zend_strtod.c（php-7.2.34）的 strtod、bigcomp 舍入规则。
+  https://github.com/php/php-src/blob/php-7.2.34/Zend/zend_strtod.c
+  Author: David M. Gay.
+  Copyright (c) 1991, 2000, 2001 by Lucent Technologies.
+  完整许可声明见 LICENSE.STRTOD。
+  Java 适配：仅支持 IEEE binary64 最近偶数舍入；使用 BigInteger 的精确
+  商、余数和中点比较代替 C 大整数存储、候选值修正循环和内存池；
+  长输入完整参与舍入判定，不移植浮点格式化和其他硬件格式。

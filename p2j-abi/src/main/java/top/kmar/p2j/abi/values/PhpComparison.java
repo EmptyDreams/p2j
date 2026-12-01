@@ -69,23 +69,13 @@ final class PhpComparison {
             return -1;
         }
 
-        // 字符串使用数字前缀，资源使用 ID；只有双方都是整数时才精确比较。
-        boolean leftInteger = isIntegerNumeric(left);
-        boolean rightInteger = isIntegerNumeric(right);
-        if (leftInteger && rightInteger) {
-            return Long.compare(left.toLong(), right.toLong());
+        // 字符串只解析一次；数字前缀类型独立于显式整数/浮点转换。
+        IPhpData numericLeft = left instanceof PhpString s ? s.toNumber() : left;
+        IPhpData numericRight = right instanceof PhpString s ? s.toNumber() : right;
+        if (!(numericLeft instanceof PhpFloat) && !(numericRight instanceof PhpFloat)) {
+            return Long.compare(numericLeft.toLong(), numericRight.toLong());
         }
-        return compareDoubles(left.toDouble(), right.toDouble());
-    }
-
-    private static boolean isIntegerNumeric(IPhpData operand) {
-        return switch (operand) {
-            case PhpInt ignored -> true;
-            case PhpFloat ignored -> false;
-            case PhpResource ignored -> true;
-            case PhpString s -> s.isIntegerNumeric();
-            default -> throw new IllegalStateException("Unsupported PHP value type: " + operand.getClass().getName());
-        };
+        return compareDoubles(numericLeft.toDouble(), numericRight.toDouble());
     }
 
     private static int compareDoubles(double left, double right) {

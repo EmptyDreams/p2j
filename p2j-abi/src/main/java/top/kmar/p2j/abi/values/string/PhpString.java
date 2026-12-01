@@ -1,6 +1,10 @@
 package top.kmar.p2j.abi.values.string;
 
 import top.kmar.p2j.abi.values.IPhpData;
+import top.kmar.p2j.abi.values.PhpFloat;
+import top.kmar.p2j.abi.values.PhpInt;
+
+import java.util.Objects;
 
 /** 可变的 PHP 字节字符串 */
 public class PhpString implements IPhpData {
@@ -23,31 +27,47 @@ public class PhpString implements IPhpData {
     public boolean toBoolean() {
         var size = buffer.size();
         return switch (size) {
-            case 0 -> true;
-            case 1 -> buffer.get(0) == '0';
-            default -> false;
+            case 0 -> false;
+            case 1 -> buffer.get(0) != '0';
+            default -> true;
+        };
+    }
+
+    /** PHP 7.2 的完整数字字符串检测；尾随空白也会导致检测失败。 */
+    public boolean isNumeric() {
+        var parsed = PhpStringNumeric.scan(buffer);
+        return parsed.kind() != PhpStringNumeric.Kind.NONE && parsed.end() == buffer.size();
+    }
+
+    /** 静默按数字前缀转换，仅返回 PhpInt 或 PhpFloat；无数字前缀返回整数零。 */
+    public IPhpData toNumber() {
+        var parsed = PhpStringNumeric.scan(buffer);
+        return switch (parsed.kind()) {
+            case NONE -> new PhpInt(0);
+            case LONG -> new PhpInt(parsed.longValue());
+            case DOUBLE -> new PhpFloat(parsed.toDouble(buffer));
         };
     }
 
     /** PHP 宽松比较，包含完整数字字符串判定和溢出回退规则。 */
     public int compareLoose(PhpString other) {
-        // TODO: 实现 PHP 7.2 的数字字符串比较，否则调用原始字节比较。
-        throw new UnsupportedOperationException("PHP loose string comparison is not implemented");
+        Objects.requireNonNull(other, "other");
+        return this == other ? 0 : PhpStringNumeric.compare(buffer, other.buffer);
     }
 
     @Override
     public long toLong() {
-
+        var parsed = PhpStringNumeric.scan(buffer);
+        return switch (parsed.kind()) {
+            case NONE -> 0;
+            case LONG -> parsed.longValue();
+            case DOUBLE -> PhpStringNumeric.toLongCapped(parsed.toDouble(buffer));
+        };
     }
 
     @Override
     public double toDouble() {
-
-    }
-
-    /** 同类型入口与 IPhpData.compare 保持相同的 PHP 比较语义。 */
-    public int compare(PhpString other) {
-        return compareLoose(other);
+        return PhpStringNumeric.scan(buffer).toDouble(buffer);
     }
 
     @Override

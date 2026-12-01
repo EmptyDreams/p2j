@@ -29,6 +29,7 @@ class PhpStringBuffer {
 
     PhpStringBuffer(byte[] bytes) {
         buffer = bytes;
+        size = bytes.length;
     }
 
     /** @return 有效字节数，不包含预留容量。 */
