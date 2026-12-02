@@ -5,7 +5,7 @@
  * Copyright (c) 1998-2018 Zend Technologies Ltd.
  * Authors: Andi Gutmans, Zeev Suraski, Dmitry Stogov.
  * Translated portions are subject to the Zend Engine License, version 2.00.
- * See src/main/resources/META-INF/php-7.2/LICENSE.ZEND and NOTICE.
+ * See src/main/resources/META-INF/php/LICENSE.ZEND and NOTICE.
  */
 package top.kmar.p2j.abi.values.string;
 

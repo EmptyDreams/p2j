@@ -1,0 +1,35 @@
+p2j-abi
+第三方声明
+
+PHP 字符串替换
+  本地文件  PhpStringBuffer.java
+  行为参考  PHP 8.5.13，ext/standard/string.c 中的 php_str_to_str_ex、
+            str_replace 的空模式分支、substr_replace 的字符串复制分支
+            https://github.com/php/php-src/blob/php-8.5.13/ext/standard/string.c
+  Copyright (c) 1997-2018 The PHP Group.
+  Authors: Rasmus Lerdorf, Stig Sæther Bakken, Zeev Suraski.
+  许可全文  PHP License 3.01，见 LICENSE.PHP。
+
+Zend Engine 数值字符串处理
+  本地文件  PhpStringNumeric.java
+  原始来源  PHP 7.2.34，_is_numeric_string_ex、zendi_smart_strcmp、
+            zend_dval_to_lval_cap
+            https://github.com/php/php-src/blob/php-7.2.34/Zend/zend_operators.c
+            https://github.com/php/php-src/blob/php-7.2.34/Zend/zend_operators.h
+  Copyright (c) 1998-2018 Zend Technologies Ltd.
+  Authors: Andi Gutmans, Zeev Suraski, Dmitry Stogov.
+  许可全文  Zend Engine License 2.00，见 LICENSE.ZEND。
+
+David M. Gay 的 strtod
+  本地文件  PhpStringDecimal.java
+  行为参考  PHP 8.5.13，Zend/zend_strtod.c 中 strtod 和 bigcomp 的 binary64 舍入规则
+            https://github.com/php/php-src/blob/php-8.5.13/Zend/zend_strtod.c
+  Author: David M. Gay.
+  Copyright (c) 1991, 2000, 2001 by Lucent Technologies.
+  许可全文  LICENSE.STRTOD。
+
+Required acknowledgments
+"This product includes PHP software, freely available from
+<http://www.php.net/software/>".
+"This product includes the Zend Engine, freely available at http://www.zend.com"
+"The Zend Engine is freely available at http://www.zend.com"

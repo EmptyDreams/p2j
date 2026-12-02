@@ -1,6 +1,6 @@
 /*
- * Decimal conversion adapted from PHP 7.2.34, Zend/zend_strtod.c (strtod/bigcomp).
- * https://github.com/php/php-src/blob/php-7.2.34/Zend/zend_strtod.c
+ * Binary64 rounding reference: PHP 8.5.13, Zend/zend_strtod.c (strtod/bigcomp).
+ * https://github.com/php/php-src/blob/php-8.5.13/Zend/zend_strtod.c
  *
  * The author of this software is David M. Gay.
  * Copyright (c) 1991, 2000, 2001 by Lucent Technologies.

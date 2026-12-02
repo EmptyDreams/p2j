@@ -1,11 +1,11 @@
 /*
- * Replacement routines translated from PHP 7.2 (php-7.2.34),
- * ext/standard/string.c: php_str_to_str_ex, str_replace, substr_replace.
- * https://github.com/php/php-src/blob/php-7.2.34/ext/standard/string.c
+ * Replacement behavior reference: PHP 8.5.13, ext/standard/string.c
+ * (php_str_to_str_ex, str_replace, substr_replace).
+ * https://github.com/php/php-src/blob/php-8.5.13/ext/standard/string.c
  * Copyright (c) 1997-2018 The PHP Group.
  * Authors: Rasmus Lerdorf, Stig Sæther Bakken, Zeev Suraski.
  * Translated portions are subject to the PHP License, version 3.01.
- * See src/main/resources/META-INF/php-7.2/LICENSE.PHP and NOTICE.
+ * See src/main/resources/META-INF/php/LICENSE.PHP and NOTICE.
  */
 package top.kmar.p2j.abi.values.string;
 
@@ -249,8 +249,6 @@ class PhpStringBuffer {
 
     /**
      * 从左到右替换模式的所有不重叠匹配，替换内容不参与本轮搜索。
-     * <p>翻译自 PHP 7.2 的 php_str_to_str_ex 和 str_replace
-     * 的空模式分支（php-7.2.34，ext/standard/string.c）。</p>
      * @return 替换结果，带一个由调用方负责释放的引用。原串和替换内容保持不变。
      */
     PhpStringBuffer replaceAll(PhpStringBuffer needle, PhpStringBuffer replacement) {
