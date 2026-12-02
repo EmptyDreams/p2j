@@ -23,7 +23,7 @@ public interface IPhpData {
     PhpString toPhpString();
 
     /**
-     * 按 PHP 7.2 的 {@code <=>} 规则比较。
+     * 按 PHP 8.5 的 {@code <=>} 规则比较。
      *
      * <p>不保证满足 Java 排序比较器的契约，也不保证交换操作数后结果取反。
      */

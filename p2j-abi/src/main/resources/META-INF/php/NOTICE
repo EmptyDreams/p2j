@@ -12,10 +12,10 @@ PHP 字符串替换
 
 Zend Engine 数值字符串处理
   本地文件  PhpStringNumeric.java
-  原始来源  PHP 7.2.34，_is_numeric_string_ex、zendi_smart_strcmp、
+  行为参考  PHP 8.5.13，_is_numeric_string_ex、zendi_smart_strcmp、
             zend_dval_to_lval_cap
-            https://github.com/php/php-src/blob/php-7.2.34/Zend/zend_operators.c
-            https://github.com/php/php-src/blob/php-7.2.34/Zend/zend_operators.h
+            https://github.com/php/php-src/blob/php-8.5.13/Zend/zend_operators.c
+            https://github.com/php/php-src/blob/php-8.5.13/Zend/zend_operators.h
   Copyright (c) 1998-2018 Zend Technologies Ltd.
   Authors: Andi Gutmans, Zeev Suraski, Dmitry Stogov.
   许可全文  Zend Engine License 2.00，见 LICENSE.ZEND。

@@ -49,7 +49,7 @@ public final class PhpValue {
         return value.toPhpString();
     }
 
-    /** PHP 7.2 的 {@code <=>}，不保证满足 Java 排序比较器的契约。 */
+    /** PHP 8.5 的 {@code <=>}，不保证满足 Java 排序比较器的契约。 */
     public int compare(PhpValue other) {
         Objects.requireNonNull(other, "other");
         return value.compare(other.value);

@@ -1,7 +1,7 @@
 /*
- * Adapted from PHP 7.2.34, Zend/zend_operators.c: _is_numeric_string_ex,
- * zendi_smart_strcmp, and Zend/zend_operators.h: zend_dval_to_lval_cap.
- * https://github.com/php/php-src/tree/php-7.2.34/Zend
+ * PHP 8.5.13 references: _is_numeric_string_ex, zendi_smart_strcmp and zend_dval_to_lval_cap.
+ * https://github.com/php/php-src/blob/php-8.5.13/Zend/zend_operators.c
+ * https://github.com/php/php-src/blob/php-8.5.13/Zend/zend_operators.h
  * Copyright (c) 1998-2018 Zend Technologies Ltd.
  * Authors: Andi Gutmans, Zeev Suraski, Dmitry Stogov.
  * Translated portions are subject to the Zend Engine License, version 2.00.
@@ -9,7 +9,7 @@
  */
 package top.kmar.p2j.abi.values.string;
 
-/** PHP 7.2 x64 的静默数字前缀扫描；扫描本身不执行浮点转换。 */
+/** PHP 8.5 x64 的数字前缀扫描和比较；扫描本身不执行浮点转换。 */
 final class PhpStringNumeric {
 
     enum Kind { NONE, LONG, DOUBLE }
@@ -35,6 +35,17 @@ final class PhpStringNumeric {
                   long longValue, int overflow, long mantissa, int significantDigits,
                   int fractionDigits, int explicitExponent, boolean exponentClamped,
                   boolean integerFits) {
+
+        boolean isComplete(PhpStringBuffer bytes) {
+            if (kind == Kind.NONE) {
+                return false;
+            }
+            int position = end;
+            while (position < bytes.size() && isSpace(bytes.get(position))) {
+                ++position;
+            }
+            return position == bytes.size();
+        }
 
         long exponent10() {
             return (long) explicitExponent - fractionDigits;
@@ -199,9 +210,8 @@ final class PhpStringNumeric {
     static int compare(PhpStringBuffer left, PhpStringBuffer right) {
         Parsed a = scan(left);
         Parsed b = scan(right);
-        if (a.kind == Kind.NONE || b.kind == Kind.NONE
-                || a.end != left.size() || b.end != right.size()) {
-            return compareBytes(left, right);
+        if (!a.isComplete(left) || !b.isComplete(right)) {
+            return left.compareBytes(right);
         }
         if (a.kind == Kind.LONG && b.kind == Kind.LONG) {
             return Long.compare(a.longValue, b.longValue);
@@ -209,7 +219,7 @@ final class PhpStringNumeric {
         double x = a.kind == Kind.DOUBLE ? a.toDouble(left) : 0.0;
         double y = b.kind == Kind.DOUBLE ? b.toDouble(right) : 0.0;
         if (a.overflow != 0 && a.overflow == b.overflow && x - y == 0.0) {
-            return compareBytes(left, right);
+            return left.compareBytes(right);
         }
         if (a.kind != Kind.DOUBLE) {
             if (b.overflow != 0) {
@@ -222,21 +232,10 @@ final class PhpStringNumeric {
             }
             y = b.longValue;
         } else if (x == y && !Double.isFinite(x)) {
-            return compareBytes(left, right);
+            return left.compareBytes(right);
         }
         double difference = x - y;
         return difference < 0 ? -1 : difference == 0 ? 0 : 1;
-    }
-
-    private static int compareBytes(PhpStringBuffer left, PhpStringBuffer right) {
-        int common = Math.min(left.size(), right.size());
-        for (int i = 0; i < common; ++i) {
-            int comparison = Integer.compare(left.get(i) & 0xff, right.get(i) & 0xff);
-            if (comparison != 0) {
-                return comparison;
-            }
-        }
-        return Integer.compare(left.size(), right.size());
     }
 
     private static boolean isDigit(byte value) {

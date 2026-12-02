@@ -1,5 +1,7 @@
 package top.kmar.p2j.abi.values.string;
 
+import org.jspecify.annotations.Nullable;
+import top.kmar.p2j.abi.exceptions.PhpTypeError;
 import top.kmar.p2j.abi.values.IPhpData;
 import top.kmar.p2j.abi.values.PhpFloat;
 import top.kmar.p2j.abi.values.PhpInt;
@@ -33,15 +35,33 @@ public class PhpString implements IPhpData {
         };
     }
 
-    /** PHP 7.2 的完整数字字符串检测；尾随空白也会导致检测失败。 */
+    /** 检测完整的 PHP 数字字符串，允许尾随 ASCII 空白。 */
     public boolean isNumeric() {
-        var parsed = PhpStringNumeric.scan(buffer);
-        return parsed.kind() != PhpStringNumeric.Kind.NONE && parsed.end() == buffer.size();
+        return PhpStringNumeric.scan(buffer).isComplete(buffer);
     }
 
-    /** 静默按数字前缀转换，仅返回 PhpInt 或 PhpFloat；无数字前缀返回整数零。 */
+    /** 算术上下文的数字转换。无数字前缀时抛出 PHP TypeError。 */
     public IPhpData toNumber() {
         var parsed = PhpStringNumeric.scan(buffer);
+        if (parsed.kind() == PhpStringNumeric.Kind.NONE) {
+            throw new PhpTypeError("Cannot convert non-numeric string to a number");
+        }
+        // TODO: 数字前缀之后还有非空白内容时，报告 PHP E_WARNING。
+        return numberFrom(parsed);
+    }
+
+    /** 完整数字字符串的值，供数字与字符串比较使用。 */
+    public @Nullable IPhpData numericValue() {
+        var parsed = PhpStringNumeric.scan(buffer);
+        return parsed.isComplete(buffer) ? numberFrom(parsed) : null;
+    }
+
+    /** 静默转换字符串的数字前缀，供资源与字符串的比较使用。 */
+    public IPhpData toNumberSilently() {
+        return numberFrom(PhpStringNumeric.scan(buffer));
+    }
+
+    private IPhpData numberFrom(PhpStringNumeric.Parsed parsed) {
         return switch (parsed.kind()) {
             case NONE -> new PhpInt(0);
             case LONG -> new PhpInt(parsed.longValue());
@@ -53,6 +73,11 @@ public class PhpString implements IPhpData {
     public int compareLoose(PhpString other) {
         Objects.requireNonNull(other, "other");
         return this == other ? 0 : PhpStringNumeric.compare(buffer, other.buffer);
+    }
+
+    /** 按无符号字节顺序比较。 */
+    public int compareBytes(PhpString other) {
+        return buffer.compareBytes(other.buffer);
     }
 
     @Override

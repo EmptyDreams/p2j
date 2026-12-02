@@ -2,6 +2,7 @@ package top.kmar.p2j.abi.values.string;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import top.kmar.p2j.abi.exceptions.PhpTypeError;
 import top.kmar.p2j.abi.values.IPhpData;
 import top.kmar.p2j.abi.values.PhpFloat;
 import top.kmar.p2j.abi.values.PhpInt;
@@ -26,16 +27,16 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 class PhpStringNumericTest {
 
-    private static final String ORACLE = "php72-numeric-oracle.php";
+    private static final String ORACLE = "php85-numeric-oracle.php";
 
-    // 用提前保存的 PHP 7.2.34 运行结果作为答案，检查本项目处理同样的字符串时是否得到相同结果。
+    // 用提前保存的 PHP 8.5.13 运行结果检查同样的字符串。
     // 检查的内容包括：字符串算不算数字，转成整数或小数后是什么值，以及两个值比较时谁大谁小。
     // 转换后的数字类型也要一致，小数在计算机里保存的每一位都要相同。
     // 答案已经保存在测试文件中，所以电脑上没有安装 PHP 也能运行这个测试。
     @Test
-    void matchesFixedPhp7234ResultsWithoutRequiringPhp() throws Exception {
+    void matchesFixedPhp85ResultsWithoutRequiringPhp() throws Exception {
         try (var input = new BufferedReader(new InputStreamReader(Objects.requireNonNull(
-                getClass().getResourceAsStream("php72-numeric.tsv")), StandardCharsets.UTF_8))) {
+                getClass().getResourceAsStream("php85-numeric.tsv")), StandardCharsets.UTF_8))) {
             for (String line : input.lines().filter(s -> !s.startsWith("#")).toList()) {
                 String[] fields = line.split("\t", -1);
                 assertOracle(fields[0] + "\t" + fields[1], String.join("\t", List.of(fields).subList(2, 12)));
@@ -90,7 +91,7 @@ class PhpStringNumericTest {
         }
     }
 
-    // "1e309" 已大到 double 也存不下，会先变成正无穷；按 PHP 7.2 的规则，toLong 此时返回 0。
+    // "1e309" 先转成正无穷，按 PHP 8.5 的规则，字符串的整数强转此时返回 0。
     // 负无穷也返回 0，不能像有限数超出 long 范围那样返回整数上下限。
     // 同时检查长到会被解析器限制大小的指数，确保它也遵守这个规则。
     @Test
@@ -208,7 +209,7 @@ class PhpStringNumericTest {
 
     // "-0" 和 "-0.0" 转成小数后都要保留负号；自动选择数字类型时，前者是整数，后者是小数。
     // "-abc" 没有可转换的数字，转成小数应得到正零。
-    // "123 " 末尾有空格，在 PHP 7.2 中不算完整的数字字符串，但转成整数仍应得到 123。
+    // "123 " 末尾有空格，仍是完整的数字字符串，转成整数得到 123。
     // 指数部分即使写了一万个 9，字符串也仍符合数字格式；末尾再加一个 x，就不符合了。
     @Test
     void preservesNegativeZeroAndSeparatesDetectionFromConversion() {
@@ -217,7 +218,8 @@ class PhpStringNumericTest {
         assertInstanceOf(PhpInt.class, string("-0").toNumber());
         assertInstanceOf(PhpFloat.class, string("-0.0").toNumber());
         assertEquals(0L, Double.doubleToRawLongBits(string("-abc").toDouble()));
-        assertFalse(string("123 ").isNumeric());
+        assertTrue(string("123 \t\r\n\f\u000b").isNumeric());
+        assertFalse(string("123 \t\0").isNumeric());
         assertEquals(123, string("123 ").toLong());
         assertTrue(string("1e" + "9".repeat(10000)).isNumeric());
         assertFalse(string("1e" + "9".repeat(10000) + "x").isNumeric());
@@ -236,6 +238,34 @@ class PhpStringNumericTest {
         assertEquals(1, new PhpString(new byte[] {(byte) 0xff}).compare(new PhpString(new byte[] {0x7f})));
         assertEquals(1, string("12\0").compare(string("12")));
         assertThrows(NullPointerException.class, () -> string("1").compareLoose(null));
+    }
+
+    @Test
+    void comparesNumbersAndStringsUsingPhp85Rules() {
+        assertEquals(0, string("42 \t").compare(string("42")));
+        assertEquals(0, new PhpInt(42).compare(string("42 \t")));
+        assertEquals(-1, new PhpInt(0).compare(string("foo")));
+        assertEquals(-1, new PhpInt(42).compare(string("42foo")));
+        assertEquals(-1, new PhpFloat(1e-5).compare(string("1.0E-5tail")));
+        assertEquals(1, string("-0tail").compare(new PhpFloat(-0.0)));
+        assertEquals(0, new PhpFloat(Double.POSITIVE_INFINITY).compare(string("INF")));
+        assertEquals(1, new PhpFloat(Double.NaN).compare(string("NAN")));
+        assertEquals(1, string("0").compare(new PhpFloat(Double.NaN)));
+    }
+
+    @Test
+    void castsFloatsUsingPhp85Defaults() {
+        assertEquals(1, new PhpFloat(1.5).toLong());
+        assertEquals(Long.MIN_VALUE, new PhpFloat(0x1.0p63).toLong());
+        assertEquals(7766279631452241920L, new PhpFloat(1e20).toLong());
+        assertEquals(-7766279631452241920L, new PhpFloat(-1e20).toLong());
+        assertEquals(0, new PhpFloat(Double.POSITIVE_INFINITY).toLong());
+        assertEquals(0, new PhpFloat(Double.NEGATIVE_INFINITY).toLong());
+        assertEquals(0, new PhpFloat(Double.NaN).toLong());
+        assertEquals(0, new PhpFloat(1e-4).toPhpString().compareBytes(string("0.0001")));
+        assertEquals(0, new PhpFloat(1e-5).toPhpString().compareBytes(string("1.0E-5")));
+        assertEquals(0, new PhpFloat(1e14).toPhpString().compareBytes(string("1.0E+14")));
+        assertEquals(0, new PhpFloat(-0.0).toPhpString().compareBytes(string("-0")));
     }
 
     // 新建的字符串应为空；空字符串和 "0" 转成布尔值都是 false。
@@ -261,16 +291,17 @@ class PhpStringNumericTest {
     // 把同样的一万多组字符串分别交给本项目和真正的 PHP，逐条比较处理结果。
     // 输入包括很长的数字、带空白或多余字符的数字，以及容易出现小数舍入误差的值。
     // 检查它们算不算数字、转换后的值和类型，以及比较大小的结果是否完全一致。
-    // 这个测试需要本机安装 64 位 PHP 7.2.34；没有安装或版本不符时跳过。
+    // 这个测试需要本机安装 64 位 PHP 8.5；没有安装或版本不符时跳过。
     @Test
     void differentiatesAtLeastTenThousandInputsAgainstLocalPhp(@TempDir Path temporary) throws Exception {
         String executable = System.getenv().getOrDefault("P2J_PHP_EXECUTABLE", "php");
         try {
-            Process version = new ProcessBuilder(executable, "-n", "-r", "echo PHP_VERSION, ':', PHP_INT_SIZE;")
+            Process version = new ProcessBuilder(executable, "-n", "-r",
+                    "echo PHP_MAJOR_VERSION, '.', PHP_MINOR_VERSION, ':', PHP_INT_SIZE;")
                     .redirectErrorStream(true).start();
             assertTrue(version.waitFor(10, TimeUnit.SECONDS), "PHP version check timed out");
-            assumeTrue(version.exitValue() == 0 && version.inputReader().readAllLines().equals(List.of("7.2.34:8")),
-                    "Differential test requires PHP 7.2.34 x64; set P2J_PHP_EXECUTABLE");
+            assumeTrue(version.exitValue() == 0 && version.inputReader().readAllLines().equals(List.of("8.5:8")),
+                    "Differential test requires PHP 8.5 x64; set P2J_PHP_EXECUTABLE");
         } catch (java.io.IOException missingPhp) {
             assumeTrue(false, "PHP not installed; fixed PHP fixtures still run");
         }
@@ -360,13 +391,17 @@ class PhpStringNumericTest {
         assertEquals(fields[0].equals("1"), left.isNumeric(), context + " isNumeric");
         assertEquals(Long.parseLong(fields[1]), left.toLong(), context + " toLong");
         assertEquals(Long.parseUnsignedLong(fields[2], 16), Double.doubleToRawLongBits(left.toDouble()), context + " toDouble");
-        IPhpData number = left.toNumber();
-        if (fields[3].equals("I")) {
-            assertInstanceOf(PhpInt.class, number, context + " number type");
-            assertEquals(Long.parseLong(fields[4]), number.toLong(), context + " number value");
+        if (fields[3].equals("T")) {
+            assertThrows(PhpTypeError.class, left::toNumber, context + " non-numeric arithmetic conversion");
         } else {
-            assertInstanceOf(PhpFloat.class, number, context + " number type");
-            assertEquals(Long.parseUnsignedLong(fields[4], 16), Double.doubleToRawLongBits(number.toDouble()), context + " number value");
+            IPhpData number = left.toNumber();
+            if (fields[3].equals("I")) {
+                assertInstanceOf(PhpInt.class, number, context + " number type");
+                assertEquals(Long.parseLong(fields[4]), number.toLong(), context + " number value");
+            } else {
+                assertInstanceOf(PhpFloat.class, number, context + " number type");
+                assertEquals(Long.parseUnsignedLong(fields[4], 16), Double.doubleToRawLongBits(number.toDouble()), context + " number value");
+            }
         }
         assertEquals(Integer.parseInt(fields[5]), left.compare(right), context + " string compare, right=" + operands[1]);
         assertEquals(Integer.parseInt(fields[6]), left.compare(new PhpInt(0)), context + " string/int");
@@ -379,7 +414,7 @@ class PhpStringNumericTest {
         assertEquals(expected, PhpStringNumeric.scan(new PhpStringBuffer(value.getBytes(StandardCharsets.US_ASCII))).doublePath(), value);
     }
 
-    // 预期的 64 位结果已用 PHP 7.2.34 x64 核对，直接写成常量，避免测试时再用另一段转换代码算答案。
+    // 预期的 64 位结果已用 PHP 8.5.13 x64 核对。
     private static void assertFloatingBits(String value, long expectedBits) {
         PhpString input = string(value);
         assertTrue(input.isNumeric(), value + " isNumeric");

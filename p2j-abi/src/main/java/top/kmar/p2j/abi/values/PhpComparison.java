@@ -4,7 +4,7 @@ import top.kmar.p2j.abi.values.string.PhpString;
 
 import java.util.Objects;
 
-/** PHP 7.2 的跨类型比较规则，不可作为 Java 排序比较器使用。 */
+/** PHP 8.5 的跨类型比较规则，不可作为 Java 排序比较器使用。 */
 final class PhpComparison {
 
     private PhpComparison() {
@@ -26,6 +26,15 @@ final class PhpComparison {
             // string 与 string：完整数字字符串走数字比较，否则按字节比较。
             case PhpString a when right instanceof PhpString b -> {
                 return a.compareLoose(b);
+            }
+            case PhpString a when right instanceof PhpInt || right instanceof PhpFloat -> {
+                return compareNumberToString(right, a, false);
+            }
+            case PhpInt a when right instanceof PhpString b -> {
+                return compareNumberToString(a, b, true);
+            }
+            case PhpFloat a when right instanceof PhpString b -> {
+                return compareNumberToString(a, b, true);
             }
             // null 与 string 的特殊规则优先于通用布尔转换。
             case PhpNull _ when right instanceof PhpString b -> {
@@ -69,13 +78,28 @@ final class PhpComparison {
             return -1;
         }
 
-        // 字符串只解析一次；数字前缀类型独立于显式整数/浮点转换。
-        IPhpData numericLeft = left instanceof PhpString s ? s.toNumber() : left;
-        IPhpData numericRight = right instanceof PhpString s ? s.toNumber() : right;
-        if (!(numericLeft instanceof PhpFloat) && !(numericRight instanceof PhpFloat)) {
-            return Long.compare(numericLeft.toLong(), numericRight.toLong());
+        // 资源与字符串仍按数字前缀比较。
+        IPhpData numericLeft = left instanceof PhpString s ? s.toNumberSilently() : left;
+        IPhpData numericRight = right instanceof PhpString s ? s.toNumberSilently() : right;
+        return compareNumbers(numericLeft, numericRight);
+    }
+
+    private static int compareNumberToString(IPhpData number, PhpString string, boolean numberOnLeft) {
+        if (number instanceof PhpFloat value && Double.isNaN(value.value())) {
+            return 1;
         }
-        return compareDoubles(numericLeft.toDouble(), numericRight.toDouble());
+        var numericString = string.numericValue();
+        int comparison = numericString == null
+                ? number.toPhpString().compareBytes(string)
+                : compareNumbers(number, numericString);
+        return numberOnLeft ? comparison : -comparison;
+    }
+
+    private static int compareNumbers(IPhpData left, IPhpData right) {
+        if (!(left instanceof PhpFloat) && !(right instanceof PhpFloat)) {
+            return Long.compare(left.toLong(), right.toLong());
+        }
+        return compareDoubles(left.toDouble(), right.toDouble());
     }
 
     private static int compareDoubles(double left, double right) {

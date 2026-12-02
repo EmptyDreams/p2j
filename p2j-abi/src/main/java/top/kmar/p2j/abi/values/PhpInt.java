@@ -2,6 +2,8 @@ package top.kmar.p2j.abi.values;
 
 import top.kmar.p2j.abi.values.string.PhpString;
 
+import java.nio.charset.StandardCharsets;
+
 /** 不可变的 64 位 PHP 整数。 */
 public final class PhpInt implements IPhpData {
 
@@ -32,7 +34,7 @@ public final class PhpInt implements IPhpData {
 
     @Override
     public PhpString toPhpString() {
-        throw new UnsupportedOperationException();
+        return new PhpString(Long.toString(value).getBytes(StandardCharsets.US_ASCII));
     }
 
     @Override

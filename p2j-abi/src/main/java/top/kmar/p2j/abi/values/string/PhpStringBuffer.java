@@ -62,6 +62,10 @@ class PhpStringBuffer {
         return size == 0;
     }
 
+    int compareBytes(PhpStringBuffer other) {
+        return Integer.signum(Arrays.compareUnsigned(buffer, 0, size, other.buffer, 0, other.size));
+    }
+
     /**
      * 读取指定下标的字节。
      * @param index 要读取的位置，范围为 [0, size)
