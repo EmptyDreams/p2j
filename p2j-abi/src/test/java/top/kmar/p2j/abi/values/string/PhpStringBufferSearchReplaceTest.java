@@ -42,11 +42,11 @@ class PhpStringBufferSearchReplaceTest {
     }
 
     // 在 1023、1024、1025 和 4096 字节的长内容里，查找不同长度的字节串。
-    // 这些长度会让程序使用不同的查找算法；要找的内容出现在开头、中间或结尾时，都要找对。
+    // 要找的内容出现在开头、中间或结尾时，都要找对。
     // 也检查只差最后一个字节，以及原内容全是重复字节的情况，防止漏找或误判。
     // 底层数组不留多余空间，查找时只要多读一个字节就会报错，用来检查有没有越界读取。
     @Test
-    void searchesAcrossPhpThresholdsAndAtArrayBoundaries() throws Exception {
+    void searchesLongBuffersAndAtArrayBoundaries() throws Exception {
         Random random = new Random(720034);
         for (int size : new int[] {1023, 1024, 1025, 4096}) {
             for (int length : new int[] {1, 2, 3, 8, 9, 10, 32}) {
@@ -107,8 +107,8 @@ class PhpStringBufferSearchReplaceTest {
 
     // 用只包含 0 和 255 的短字节串，试遍各种原内容、要找的内容和替换进去的内容。
     // 替换后的内容和替换次数，都要与逐个匹配、逐段拼接的简单写法算出的答案一致。
-    // 模拟缓冲区只有一处使用、被多处共用两种情况：共用时要返回新缓冲区，不能改掉原内容。
-    // 如果一次都没匹配到，就直接返回原缓冲区，内容和底层存储都不变。
+    // 模拟缓冲区只有一处使用、被多处共用两种情况，检查原内容和底层存储都保持不变。
+    // 未命中或整串命中时，返回结果持有一份共享引用。
     @Test
     void replacesAllSmallBinaryInputsAgainstIndependentReference() throws Exception {
         for (int size = 0; size <= 5; ++size) {
@@ -133,10 +133,9 @@ class PhpStringBufferSearchReplaceTest {
 
     // 在一段 4096 字节的内容里，把要找的字节串放在开头、中间和结尾，再一次性全部替换。
     // 分别用空内容、更短、等长和更长的内容替换，检查最终内容和替换次数。
-    // 要找的内容长度取 8、9、10 和 32，覆盖程序切换查找算法前后的情况。
-    // 缓冲区被多处共用时，替换还应返回新缓冲区，保留原内容。
+    // 原缓冲区的有效字节和底层存储都应保留。
     @Test
-    void replacesLongPatternsWithReusableSundaySearch() throws Exception {
+    void replacesLongPatternsAtMultiplePositions() throws Exception {
         Random random = new Random(7299);
         for (int length : new int[] {8, 9, 10, 32}) {
             byte[] pattern = new byte[length];
@@ -185,9 +184,17 @@ class PhpStringBufferSearchReplaceTest {
 
         // Successive PHP search-array entries can replace a preceding entry's inserted data.
         PhpStringBuffer value = create(ascii("A"), 1);
-        value = value.replaceAll(create(ascii("A"), 1), create(ascii("B"), 1));
-        value = value.replaceAll(create(ascii("B"), 1), create(ascii("C"), 1));
-        assertArrayEquals(ascii("C"), contents(value));
+        PhpStringBuffer replacement = create(ascii("B"), 1);
+        PhpStringBuffer next = value.replaceAll(create(ascii("A"), 1), replacement);
+        value.release();
+        replacement.release();
+        value = next;
+        replacement = create(ascii("C"), 1);
+        next = value.replaceAll(create(ascii("B"), 1), replacement);
+        value.release();
+        replacement.release();
+        assertArrayEquals(ascii("C"), contents(next));
+        next.release();
     }
 
     // 把目标缓冲区本身拿来当“要找的内容”或“替换进去的内容”，甚至两者都用它，替换也不能出错。
@@ -278,8 +285,13 @@ class PhpStringBufferSearchReplaceTest {
     void emptySearchIsANoOpAndSharedEmptySingletonIsPreserved() throws Exception {
         PhpStringBuffer empty = PhpStringBuffer.EMPTY_BUFFER;
         PhpStringBuffer value = create(ascii("abc"), 1);
-        assertSame(value, value.replaceAll(empty, create(ascii("x"), 1)));
-        assertSame(empty, empty.replaceAll(create(ascii("x"), 1), value));
+        PhpStringBuffer unchanged = value.replaceAll(empty, create(ascii("x"), 1));
+        assertSame(value, unchanged);
+        unchanged.release();
+        assertEquals(1, COUNTER.getInt(value));
+        unchanged = empty.replaceAll(create(ascii("x"), 1), value);
+        assertSame(empty, unchanged);
+        unchanged.release();
         PhpStringBuffer result = empty.replaceRange(0, 0, value);
         assertNotSame(empty, result);
         assertArrayEquals(ascii("abc"), contents(result));
@@ -295,21 +307,38 @@ class PhpStringBufferSearchReplaceTest {
         byte[] originalStorage = storage(target);
         ReferenceResult expected = referenceReplace(text, pattern, replacement);
         PhpStringBuffer.ReplaceResult actual = target.replaceAllWithCount(needle, source);
+        PhpStringBuffer result = actual.buffer();
         assertEquals(expected.count(), actual.count());
-        assertArrayEquals(expected.bytes(), contents(actual.buffer()));
-        assertEquals(expected.count() == 0 || counter == 1, actual.buffer() == target);
-        assertEquals(counter, COUNTER.getInt(target));
-        if (counter != 1 || expected.count() == 0) {
-            assertArrayEquals(text, contents(target));
-            assertSame(originalStorage, storage(target));
-        }
-        if (expected.count() != 0) {
-            assertEquals(1, COUNTER.getInt(actual.buffer()));
-            assertNotSame(originalStorage, storage(actual.buffer()));
-            assertSame(actual.buffer(), actual.buffer().set(0, new byte[0]));
+        assertArrayEquals(expected.bytes(), contents(result));
+        assertArrayEquals(text, contents(target));
+        assertSame(originalStorage, storage(target));
+        if (expected.count() == 0) {
+            assertSame(target, result);
+        } else if (pattern.length == text.length) {
+            assertSame(source, result);
+        } else {
+            assertNotSame(target, result);
+            assertNotSame(source, result);
+            assertNotSame(originalStorage, storage(result));
+            assertEquals(1, COUNTER.getInt(result));
         }
         if (!needleAlias) assertArrayEquals(pattern, contents(needle));
-        if (!replacementAlias) assertArrayEquals(replacement, contents(source));
+        assertEquals(counter + (result == target ? 1 : 0), COUNTER.getInt(target));
+        if (!replacementAlias) {
+            assertArrayEquals(replacement, contents(source));
+            assertEquals(result == source ? 2 : 1, COUNTER.getInt(source));
+        }
+        if ((result == target || result == source) && !result.isEmpty()) {
+            byte first = result.get(0);
+            PhpStringBuffer changed = result.set(0, (byte) ~first);
+            assertNotSame(result, changed);
+            assertEquals((byte) ~first, changed.get(0));
+            assertEquals(first, result.get(0));
+            changed.release();
+        }
+        result.release();
+        assertEquals(counter, COUNTER.getInt(target));
+        if (!replacementAlias) assertEquals(1, COUNTER.getInt(source));
     }
 
     private static Field field(String name) {

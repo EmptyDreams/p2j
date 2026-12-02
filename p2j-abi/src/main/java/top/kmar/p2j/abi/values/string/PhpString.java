@@ -9,7 +9,7 @@ import java.util.Objects;
 /** 可变的 PHP 字节字符串 */
 public class PhpString implements IPhpData {
 
-    private PhpStringBuffer buffer;
+    private final PhpStringBuffer buffer;
 
     public PhpString() {
         buffer = PhpStringBuffer.EMPTY_BUFFER;

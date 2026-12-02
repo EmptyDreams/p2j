@@ -1,6 +1,6 @@
 /*
  * Replacement routines translated from PHP 7.2 (php-7.2.34),
- * ext/standard/string.c: php_char_to_str_ex, php_str_to_str_ex, substr_replace.
+ * ext/standard/string.c: php_str_to_str_ex, str_replace, substr_replace.
  * https://github.com/php/php-src/blob/php-7.2.34/ext/standard/string.c
  * Copyright (c) 1997-2018 The PHP Group.
  * Authors: Rasmus Lerdorf, Stig Sæther Bakken, Zeev Suraski.
@@ -9,10 +9,15 @@
  */
 package top.kmar.p2j.abi.values.string;
 
+import org.jspecify.annotations.Nullable;
+import top.kmar.p2j.abi.containers.IntWrapper;
+import top.kmar.p2j.abi.exceptions.P2jInternalException;
 import top.kmar.p2j.abi.utils.MathUtils;
 
 import java.util.Arrays;
 import java.util.Objects;
+import java.util.function.Consumer;
+import java.util.function.Function;
 
 class PhpStringBuffer {
 
@@ -21,6 +26,16 @@ class PhpStringBuffer {
 
     private int size = 0;
     private byte[] buffer;
+    /**
+     * <p>引用计数器，记录有多少地方在持有当前对象，用于判断修改字节时是否需要复制。
+     * <p>常见的状态有：
+     * <ol>
+     *     <li><code>=1</code>: 仅有一个字符串持有当前缓存，可以本地修改；
+     *     <li><code>=0</code>: 没有任何地方持有当前缓存，该状态可能存在，但正常情况下进入这种状态后对象已经可以被 GC 回收；
+     *     <li><code>!=1&!=0</code>: 有不止一个字符串持有当前缓存，不能本地修改。
+     * </ol>
+     * <p>注意：计数器的值极端情况下可能是负数，溢出回绕时设计之中的行为，但回绕到 0 是不允许的。
+     */
     private int counter = 1;
 
     PhpStringBuffer() {
@@ -30,6 +45,11 @@ class PhpStringBuffer {
     PhpStringBuffer(byte[] bytes) {
         buffer = bytes;
         size = bytes.length;
+    }
+
+    PhpStringBuffer(byte[] bytes, int size) {
+        buffer = bytes;
+        this.size = size;
     }
 
     /** @return 有效字节数，不包含预留容量。 */
@@ -63,7 +83,7 @@ class PhpStringBuffer {
     }
 
     /**
-     * 从指定位置开始正向搜索，底层算法翻译自 PHP 7.2 的 zend_memnstr。
+     * 从指定位置开始正向搜索。
      * @param needle 要搜索的字节序列
      * @param fromIndex 搜索起始位置，范围为 [0, size]
      * @return 匹配的起始下标；未找到或模式为空时返回 -1
@@ -73,7 +93,16 @@ class PhpStringBuffer {
         if (fromIndex < 0 || fromIndex > size) {
             throw new IndexOutOfBoundsException("index: " + fromIndex + ", size: " + size);
         }
-        return new PhpStringSearch(needle.buffer, needle.size).indexOf(buffer, fromIndex, size);
+        if (needle.isEmpty()) {
+            return -1;
+        }
+        int last = size - needle.size;
+        for (int index = fromIndex; index <= last; ++index) {
+            if (matchesAt(needle, index)) {
+                return index;
+            }
+        }
+        return -1;
     }
 
     /**
@@ -85,7 +114,7 @@ class PhpStringBuffer {
     }
 
     /**
-     * 反向搜索，底层算法翻译自 PHP 7.2 的 zend_memnrstr。
+     * 从指定位置开始反向搜索。
      * @param needle 要搜索的字节序列
      * @param fromIndex 匹配起始下标的上界（包含），范围为 [0, size]
      * @return 匹配的起始下标；未找到或模式为空时返回 -1
@@ -95,8 +124,20 @@ class PhpStringBuffer {
         if (fromIndex < 0 || fromIndex > size) {
             throw new IndexOutOfBoundsException("index: " + fromIndex + ", size: " + size);
         }
-        int end = fromIndex + Math.min(needle.size, size - fromIndex);
-        return new PhpStringSearch(needle.buffer, needle.size).lastIndexOf(buffer, 0, end);
+        if (needle.isEmpty()) {
+            return -1;
+        }
+        for (int index = Math.min(fromIndex, size - needle.size); index >= 0; --index) {
+            if (matchesAt(needle, index)) {
+                return index;
+            }
+        }
+        return -1;
+    }
+
+    private boolean matchesAt(PhpStringBuffer needle, int index) {
+        return buffer[index] == needle.buffer[0]
+                && Arrays.equals(buffer, index, index + needle.size, needle.buffer, 0, needle.size);
     }
 
     /**
@@ -194,18 +235,23 @@ class PhpStringBuffer {
         Objects.requireNonNull(replacement, "replacement");
         Objects.checkFromToIndex(from, to, size);
         int newSize = replacementSize(size, 1, to - from, replacement.size);
-        byte[] newBuffer = new byte[newSize];
-        System.arraycopy(buffer, 0, newBuffer, 0, from);
-        System.arraycopy(replacement.buffer, 0, newBuffer, from, replacement.size);
-        System.arraycopy(buffer, to, newBuffer, from + replacement.size, size - to);
-        return applyReplacement(newBuffer, newSize);
+        return modify(newSize, newBuffer -> {
+            if (newBuffer == buffer) {
+                System.arraycopy(buffer, to, buffer, from + replacement.size, size - to);
+                System.arraycopy(replacement.buffer, 0, buffer, from, replacement.size);
+            } else {
+                System.arraycopy(buffer, 0, newBuffer, 0, from);
+                System.arraycopy(replacement.buffer, 0, newBuffer, from, replacement.size);
+                System.arraycopy(buffer, to, newBuffer, from + replacement.size, size - to);
+            }
+        });
     }
 
     /**
      * 从左到右替换模式的所有不重叠匹配，替换内容不参与本轮搜索。
-     * <p>翻译自 PHP 7.2 的 php_char_to_str_ex、php_str_to_str_ex 和 str_replace
+     * <p>翻译自 PHP 7.2 的 php_str_to_str_ex 和 str_replace
      * 的空模式分支（php-7.2.34，ext/standard/string.c）。</p>
-     * @return 未命中或模式为空时返回自身；发生替换时，独占则更新自身，共享则返回新对象
+     * @return 替换结果，带一个由调用方负责释放的引用。原串和替换内容保持不变。
      */
     PhpStringBuffer replaceAll(PhpStringBuffer needle, PhpStringBuffer replacement) {
         return replaceAllWithCount(needle, replacement).buffer();
@@ -213,107 +259,68 @@ class PhpStringBuffer {
 
     /**
      * 与 replaceAll 相同，同时返回替换次数，供 PHP str_replace 的 count 参数使用。
-     * <p>翻译自 PHP 7.2 的 php_char_to_str_ex、php_str_to_str_ex，
-     * 保留单字节、等长、变长和整串匹配分支；搜索表在同一次操作中复用。</p>
      */
     ReplaceResult replaceAllWithCount(PhpStringBuffer needle, PhpStringBuffer replacement) {
         Objects.requireNonNull(needle, "needle");
         Objects.requireNonNull(replacement, "replacement");
         int needleSize = needle.size;
         if (needleSize == 0 || needleSize > size) {
-            return new ReplaceResult(this, 0);
-        }
-        if (needleSize == 1) {
-            return replaceByteWithCount(needle.buffer[0], replacement);
+            // 不可能替换内容直接快速返回
+            return new ReplaceResult(this.share(), 0);
         }
         if (needleSize == size) {
             if (!Arrays.equals(buffer, 0, size, needle.buffer, 0, needleSize)) {
-                return new ReplaceResult(this, 0);
+                return new ReplaceResult(this.share(), 0);
             }
-            byte[] newBuffer = Arrays.copyOf(replacement.buffer, replacement.size);
-            return new ReplaceResult(applyReplacement(newBuffer, replacement.size), 1);
+            return new ReplaceResult(replacement.share(), 1);
         }
 
-        PhpStringSearch search = new PhpStringSearch(needle.buffer, needleSize);
         if (needleSize == replacement.size) {
-            byte[] newBuffer = null;
-            int count = 0;
-            int from = 0;
-            int match;
-            while ((match = search.indexOf(buffer, from, size)) >= 0) {
-                // 按 PHP 的实现，仅在首次命中时分配；保留原数组直到搜索结束，
-                // 使模式、替换内容与自身别名时仍然按原内容搜索和复制。
-                if (newBuffer == null) {
-                    newBuffer = Arrays.copyOf(buffer, size);
+            var count = new IntWrapper();
+            PhpStringBuffer result = modifyDelay(getter -> {
+                int match = indexOf(needle);
+                if (match < 0) {
+                    return null;
                 }
-                System.arraycopy(replacement.buffer, 0, newBuffer, match, needleSize);
-                ++count;
-                from = match + needleSize;
-            }
-            if (newBuffer == null) {
-                return new ReplaceResult(this, 0);
-            }
-            return new ReplaceResult(applyReplacement(newBuffer, size), count);
+                byte[] newBuffer = getter.get(size, true);
+                int matches = 0;
+                do {
+                    System.arraycopy(replacement.buffer, 0, newBuffer, match, needleSize);
+                    ++matches;
+                    match = indexOf(needle, match + needleSize);
+                } while (match >= 0);
+                count.set(matches);
+                return newBuffer;
+            });
+            return new ReplaceResult(result == this ? this.share() : result, count.value());
         }
 
-        int count = 0;
-        int from = 0;
-        int match;
-        while ((match = search.indexOf(buffer, from, size)) >= 0) {
-            ++count;
-            from = match + needleSize;
+        int firstMatch = indexOf(needle);
+        if (firstMatch < 0) {
+            return new ReplaceResult(this.share(), 0);
         }
-        if (count == 0) {
-            return new ReplaceResult(this, 0);
+        int count = 0;
+        for (int match = firstMatch; match >= 0; match = indexOf(needle, match + needleSize)) {
+            ++count;
         }
 
         int newSize = replacementSize(size, count, needleSize, replacement.size);
-        byte[] newBuffer = new byte[newSize];
-        int read = 0;
-        int write = 0;
-        while ((match = search.indexOf(buffer, read, size)) >= 0) {
-            int unchanged = match - read;
-            System.arraycopy(buffer, read, newBuffer, write, unchanged);
-            write += unchanged;
-            System.arraycopy(replacement.buffer, 0, newBuffer, write, replacement.size);
-            write += replacement.size;
-            read = match + needleSize;
-        }
-        System.arraycopy(buffer, read, newBuffer, write, size - read);
-        return new ReplaceResult(applyReplacement(newBuffer, newSize), count);
-    }
-
-    /** 翻译自 PHP 7.2 的 php_char_to_str_ex，保留大小写敏感的单字节分支。 */
-    private ReplaceResult replaceByteWithCount(byte value, PhpStringBuffer replacement) {
-        int count = 0;
-        for (int i = 0; i < size; ++i) {
-            if (buffer[i] == value) {
-                ++count;
-            }
-        }
-        if (count == 0) {
-            return new ReplaceResult(this, 0);
-        }
-
-        int newSize = replacementSize(size, count, 1, replacement.size);
-        byte[] newBuffer = new byte[newSize];
-        int read = 0;
-        int write = 0;
-        for (int match = 0; match < size; ++match) {
-            if (buffer[match] == value) {
+        PhpStringBuffer result = modify(newSize, newBuffer -> {
+            int read = 0;
+            int write = 0;
+            for (int match = firstMatch; match >= 0; match = indexOf(needle, read)) {
                 int unchanged = match - read;
                 System.arraycopy(buffer, read, newBuffer, write, unchanged);
                 write += unchanged;
                 System.arraycopy(replacement.buffer, 0, newBuffer, write, replacement.size);
                 write += replacement.size;
-                read = match + 1;
+                read = match + needleSize;
             }
-        }
-        System.arraycopy(buffer, read, newBuffer, write, size - read);
-        return new ReplaceResult(applyReplacement(newBuffer, newSize), count);
+            System.arraycopy(buffer, read, newBuffer, write, size - read);
+        });
+        return new ReplaceResult(result, count);
     }
 
-    /** 对应 PHP 的 zend_string_safe_alloc，先使用 long 计算长度再检查 Java 数组限制。 */
     private static int replacementSize(int size, int count, int needleSize, int replacementSize) {
         long result = size + (long) count * (replacementSize - needleSize);
         if (result < 0 || result > Integer.MAX_VALUE) {
@@ -322,11 +329,80 @@ class PhpStringBuffer {
         return (int) result;
     }
 
-    private PhpStringBuffer applyReplacement(byte[] newBuffer, int newSize) {
-        PhpStringBuffer result = counter == 1 ? this : new PhpStringBuffer();
-        result.buffer = newBuffer;
-        result.size = newSize;
-        return result;
+    /**
+     * 修改 buffer，满足以下条件时将会复用已有的 byte 数组：
+     *
+     * <ol>
+     *     <li> buffer 没有被共享；
+     *     <li> 新数组的长度小于等于当前 buffer 的长度；
+     *     <li> 新数组的长度大于内存回收的阈值（为了避免空闲位过多浪费内存，在新数组长度过小时会放弃旧数组）
+     * </ol>
+     *
+     * @param newSize 新字符串的有效长度
+     * @param consumer 修改 byte 数组的消费者（传入的数组可能有内容也可能没有内容）
+     */
+    private PhpStringBuffer modify(int newSize, Consumer<byte[]> consumer) {
+        if (counter != 1) {
+            byte[] newBytes = new byte[newSize];
+            consumer.accept(newBytes);
+            return new PhpStringBuffer(newBytes, newSize);
+        }
+        int length = buffer.length;
+        if (newSize > length || (newSize < length / 2 && length - newSize > 4096)) {
+            byte[] newBytes = new byte[newSize];
+            consumer.accept(newBytes);
+            buffer = newBytes;
+        } else {
+            consumer.accept(buffer);
+        }
+        size = newSize;
+        return this;
+    }
+
+    /**
+     * <p>与 {@link #modify(int, Consumer)} 逻辑类似，但有所区别：
+     * <p>该方法会在 callback 中调用 {@link IDelayGetter#get(int, boolean)} 时再创建数组，且允许放弃操作
+     * <p>注意：
+     * <ul>
+     *     <li>返回 null 时请确保<b>没有调用</b> {@link IDelayGetter#get(int, boolean)}
+     *     <li>成功时调用一次 {@link IDelayGetter#get(int, boolean)}，并返回取得的数组
+     * </ul>
+     *
+     * @param callback 回调，返回 null 表示放弃修改。
+     */
+    private PhpStringBuffer modifyDelay(Function<IDelayGetter, byte @Nullable []> callback) {
+        if (counter != 1) {
+            byte[] newBytes = callback.apply(
+                (newSize, copy) -> copy ? Arrays.copyOf(buffer, newSize) : new byte[newSize]
+            );
+            if (newBytes == null) {
+                return this;
+            }
+            return new PhpStringBuffer(newBytes);
+        }
+        var newSizeWrapper = new IntWrapper();
+        byte[] newBytes = callback.apply(
+            (newSize, copy) -> {
+                int length = buffer.length;
+                newSizeWrapper.set(newSize);
+                if (newSize > length || (newSize < length / 2 && length - newSize > 4096)) {
+                    return copy ? Arrays.copyOf(buffer, newSize) : new byte[newSize];
+                } else {
+                    return buffer;
+                }
+            }
+        );
+        if (newBytes != null) {
+            buffer = newBytes;
+            size = newSizeWrapper.value();
+        }
+        return this;
+    }
+
+    public interface IDelayGetter {
+
+        byte[] get(int newSize, boolean copy);
+
     }
 
     /** 替换后的缓冲区和替换次数。 */
@@ -336,20 +412,25 @@ class PhpStringBuffer {
         if (counter == 1) {
             return this;
         }
-        PhpStringBuffer result = new PhpStringBuffer();
-        result.buffer = buffer.clone();
-        result.size = size;
-        return result;
+        return new PhpStringBuffer(buffer.clone(), size);
     }
 
     /**
-     * 登记一个新的共享引用，后续修改会进行写时复制。
-     * @return 当前对象
+     * 登记一个新的共享引用
      */
     PhpStringBuffer share() {
-        // 使用饱和计数，避免溢出后将共享对象误判为独占。
-        if (counter < Integer.MAX_VALUE) {
-            ++counter;
+        if (++counter == 0) {
+            throw new P2jInternalException("counter overflow: wrapped to 0 after increment");
+        }
+        return this;
+    }
+
+    /**
+     * 释放一个共享引用
+     */
+    PhpStringBuffer release() {
+        if (counter-- == 0) {
+            throw new P2jInternalException("counter underflow: release called when counter is 0");
         }
         return this;
     }
