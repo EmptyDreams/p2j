@@ -97,10 +97,14 @@ class PhpStringBuffer {
         if (fromIndex < 0 || fromIndex > size) {
             throw new IndexOutOfBoundsException("index: " + fromIndex + ", size: " + size);
         }
+        return indexOf(needle, fromIndex, size);
+    }
+
+    private int indexOf(PhpStringBuffer needle, int fromIndex, int endIndex) {
         if (needle.isEmpty()) {
             return -1;
         }
-        int last = size - needle.size;
+        int last = endIndex - needle.size;
         for (int index = fromIndex; index <= last; ++index) {
             if (matchesAt(needle, index)) {
                 return index;
@@ -309,8 +313,14 @@ class PhpStringBuffer {
         int newSize = replacementSize(size, count, needleSize, replacement.size);
         PhpStringBuffer result = modify(newSize, newBuffer -> {
             int read = 0;
+            if (newBuffer == buffer && newSize > size) {
+                // 替换的串比原串长时，直接原地替换可能会错误覆盖未访问的内容，所以先将数据移动到右侧
+                read = newSize - size;
+                System.arraycopy(buffer, 0, buffer, read, size);
+            }
+            int end = read + size;
             int write = 0;
-            for (int match = firstMatch; match >= 0; match = indexOf(needle, read)) {
+            for (int match = firstMatch + read; match >= 0; match = indexOf(needle, read, end)) {
                 int unchanged = match - read;
                 System.arraycopy(buffer, read, newBuffer, write, unchanged);
                 write += unchanged;
@@ -318,9 +328,9 @@ class PhpStringBuffer {
                 write += replacement.size;
                 read = match + needleSize;
             }
-            System.arraycopy(buffer, read, newBuffer, write, size - read);
+            System.arraycopy(buffer, read, newBuffer, write, end - read);
         });
-        return new ReplaceResult(result, count);
+        return new ReplaceResult(result == this ? this.share() : result, count);
     }
 
     private static int replacementSize(int size, int count, int needleSize, int replacementSize) {
