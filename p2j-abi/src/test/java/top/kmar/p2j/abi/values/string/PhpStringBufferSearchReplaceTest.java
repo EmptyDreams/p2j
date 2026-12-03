@@ -107,8 +107,8 @@ class PhpStringBufferSearchReplaceTest {
 
     // 用只包含 0 和 255 的短字节串，试遍各种原内容、要找的内容和替换进去的内容。
     // 替换后的内容和替换次数，都要与逐个匹配、逐段拼接的简单写法算出的答案一致。
-    // 模拟缓冲区只有一处使用、被多处共用两种情况，检查原内容和底层存储都保持不变。
-    // 未命中或整串命中时，返回结果持有一份共享引用。
+    // 保留原串时先增加一份引用，同时覆盖独占缓冲区的复用。
+    // 返回结果始终持有一份引用。
     @Test
     void replacesAllSmallBinaryInputsAgainstIndependentReference() throws Exception {
         for (int size = 0; size <= 5; ++size) {
@@ -120,8 +120,8 @@ class PhpStringBufferSearchReplaceTest {
                         for (int replacementSize = 0; replacementSize <= 3; ++replacementSize) {
                             for (int replacementBits = 0; replacementBits < (1 << replacementSize); ++replacementBits) {
                                 byte[] replacement = binary(replacementSize, replacementBits);
-                                for (int counter : new int[] {1, 2}) {
-                                    verifyReplacement(text, pattern, replacement, counter, false, false);
+                                for (boolean preserveInput : new boolean[] {false, true}) {
+                                    verifyReplacement(text, pattern, replacement, preserveInput, false, false);
                                 }
                             }
                         }
@@ -133,7 +133,7 @@ class PhpStringBufferSearchReplaceTest {
 
     // 在一段 4096 字节的内容里，把要找的字节串放在开头、中间和结尾，再一次性全部替换。
     // 分别用空内容、更短、等长和更长的内容替换，检查最终内容和替换次数。
-    // 原缓冲区的有效字节和底层存储都应保留。
+    // 共享时保留原缓冲区的有效字节和底层存储。
     @Test
     void replacesLongPatternsAtMultiplePositions() throws Exception {
         Random random = new Random(7299);
@@ -148,11 +148,45 @@ class PhpStringBufferSearchReplaceTest {
             for (int replacementSize : new int[] {0, 1, length - 1, length, length + 1}) {
                 byte[] replacement = new byte[replacementSize];
                 random.nextBytes(replacement);
-                for (int counter : new int[] {1, 2}) {
-                    verifyReplacement(text, pattern, replacement, counter, false, false);
+                for (boolean preserveInput : new boolean[] {false, true}) {
+                    verifyReplacement(text, pattern, replacement, preserveInput, false, false);
                 }
             }
         }
+    }
+
+    @Test
+    void growingReplacementReusesSpareCapacity() throws Exception {
+        PhpStringBuffer target = create(ascii("abab"), 1);
+        byte[] originalStorage = storage(target);
+        PhpStringBuffer.ReplaceResult result = target.replaceAllWithCount(
+                create(ascii("a"), 1), create(ascii("XYZ"), 1));
+        assertSame(target, result.buffer());
+        assertSame(originalStorage, storage(target));
+        assertArrayEquals(ascii("XYZbXYZb"), contents(result.buffer()));
+        assertEquals(2, result.count());
+        result.buffer().release();
+        assertEquals(1, COUNTER.getInt(target));
+    }
+
+    @Test
+    void growingReplacementPreservesInputSharedAsReplacement() throws Exception {
+        PhpStringBuffer target = create(ascii("baba"), 1);
+        byte[] originalStorage = storage(target);
+        PhpStringBuffer needle = create(ascii("a"), 1);
+        PhpStringBuffer.ReplaceResult result;
+        target.share();
+        try {
+            result = target.replaceAllWithCount(needle, target);
+        } finally {
+            target.release();
+        }
+        assertNotSame(target, result.buffer());
+        assertSame(originalStorage, storage(target));
+        assertArrayEquals(ascii("baba"), contents(target));
+        assertArrayEquals(ascii("bbababbaba"), contents(result.buffer()));
+        assertEquals(2, result.count());
+        result.buffer().release();
     }
 
     // "aaa" 中把 "aa" 换成 "b"，只换一次，得到 "ba"；不能再使用与前一次重叠的匹配。
@@ -204,11 +238,9 @@ class PhpStringBufferSearchReplaceTest {
     @Test
     void replacementHandlesAliasedNeedleAndReplacement() throws Exception {
         for (byte[] text : new byte[][] {ascii("a"), ascii("aaaa"), ascii("ababa"), {0, -1, 0}}) {
-            for (int counter : new int[] {1, 2}) {
-                verifyReplacement(text, text, ascii("XY"), counter, true, false);
-                verifyReplacement(text, new byte[] {text[0]}, text, counter, false, true);
-                verifyReplacement(text, text, text, counter, true, true);
-            }
+            verifyReplacement(text, text, ascii("XY"), true, true, false);
+            verifyReplacement(text, new byte[] {text[0]}, text, true, false, true);
+            verifyReplacement(text, text, text, true, true, true);
         }
     }
 
@@ -300,8 +332,11 @@ class PhpStringBufferSearchReplaceTest {
     }
 
     private static void verifyReplacement(byte[] text, byte[] pattern, byte[] replacement,
-                                          int counter, boolean needleAlias, boolean replacementAlias) throws Exception {
-        PhpStringBuffer target = create(text, counter);
+                                          boolean preserveInput, boolean needleAlias, boolean replacementAlias) throws Exception {
+        PhpStringBuffer target = create(text, 1);
+        if (preserveInput) {
+            target.share();
+        }
         PhpStringBuffer needle = needleAlias ? target : create(pattern, 1);
         PhpStringBuffer source = replacementAlias ? target : create(replacement, 1);
         byte[] originalStorage = storage(target);
@@ -310,12 +345,16 @@ class PhpStringBufferSearchReplaceTest {
         PhpStringBuffer result = actual.buffer();
         assertEquals(expected.count(), actual.count());
         assertArrayEquals(expected.bytes(), contents(result));
-        assertArrayEquals(text, contents(target));
-        assertSame(originalStorage, storage(target));
+        if (preserveInput || expected.count() == 0 || pattern.length == text.length) {
+            assertArrayEquals(text, contents(target));
+            assertSame(originalStorage, storage(target));
+        }
         if (expected.count() == 0) {
             assertSame(target, result);
         } else if (pattern.length == text.length) {
             assertSame(source, result);
+        } else if (!preserveInput) {
+            assertSame(target, result);
         } else {
             assertNotSame(target, result);
             assertNotSame(source, result);
@@ -323,7 +362,7 @@ class PhpStringBufferSearchReplaceTest {
             assertEquals(1, COUNTER.getInt(result));
         }
         if (!needleAlias) assertArrayEquals(pattern, contents(needle));
-        assertEquals(counter + (result == target ? 1 : 0), COUNTER.getInt(target));
+        assertEquals((preserveInput ? 2 : 1) + (result == target ? 1 : 0), COUNTER.getInt(target));
         if (!replacementAlias) {
             assertArrayEquals(replacement, contents(source));
             assertEquals(result == source ? 2 : 1, COUNTER.getInt(source));
@@ -337,7 +376,10 @@ class PhpStringBufferSearchReplaceTest {
             changed.release();
         }
         result.release();
-        assertEquals(counter, COUNTER.getInt(target));
+        if (preserveInput) {
+            target.release();
+        }
+        assertEquals(1, COUNTER.getInt(target));
         if (!replacementAlias) assertEquals(1, COUNTER.getInt(source));
     }
 
