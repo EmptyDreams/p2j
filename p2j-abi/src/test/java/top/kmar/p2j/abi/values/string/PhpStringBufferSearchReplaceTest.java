@@ -12,15 +12,16 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class PhpStringBufferSearchReplaceTest {
 
-    private static final Field BUFFER = field("buffer");
-    private static final Field SIZE = field("size");
-    private static final Field COUNTER = field("counter");
+    private static final Field BYTES = field(PhpStringBuffer.class, "bytes");
+    private static final Field COUNTER = field(PhpStringBuffer.class, "counter");
+    private static final Field BUFFER = field(ByteArrayList.class, "buffer");
+    private static final Field SIZE = field(ByteArrayList.class, "size");
 
     // 用只包含 0 和 255 的短字节串，试遍各种原内容、要找的内容和查找起点。
     // 从前往后找、从后往前找，都应返回正确的位置；找不到时返回 -1。
     // 每次都用逐个位置检查的简单写法算出答案，避免只检查少数手写例子而漏掉问题。
     @Test
-    void searchesAllSmallBinaryInputsAgainstIndependentReference() throws Exception {
+    void searchesAllSmallBinaryInputsAgainstIndependentReference() {
         for (int size = 0; size <= 6; ++size) {
             for (int bits = 0; bits < (1 << size); ++bits) {
                 byte[] text = binary(size, bits);
@@ -46,7 +47,7 @@ class PhpStringBufferSearchReplaceTest {
     // 也检查只差最后一个字节，以及原内容全是重复字节的情况，防止漏找或误判。
     // 底层数组不留多余空间，查找时只要多读一个字节就会报错，用来检查有没有越界读取。
     @Test
-    void searchesLongBuffersAndAtArrayBoundaries() throws Exception {
+    void searchesLongBuffersAndAtArrayBoundaries() {
         Random random = new Random(720034);
         for (int size : new int[] {1023, 1024, 1025, 4096}) {
             for (int length : new int[] {1, 2, 3, 8, 9, 10, 32}) {
@@ -90,7 +91,7 @@ class PhpStringBufferSearchReplaceTest {
     // 要找的内容传入 Java null 时，应抛出 NullPointerException。
     // 在空字符串里查找空字符串，也应返回 -1，表示没有找到。
     @Test
-    void searchesOnlyEffectiveBytesAndRejectsInvalidOffsets() throws Exception {
+    void searchesOnlyEffectiveBytesAndRejectsInvalidOffsets() {
         PhpStringBuffer haystack = create(new byte[] {1, 2}, 1);
         PhpStringBuffer unusedByte = create(new byte[] {0x5a}, 1);
         assertEquals(-1, haystack.indexOf(unusedByte));
@@ -156,6 +157,44 @@ class PhpStringBufferSearchReplaceTest {
     }
 
     @Test
+    void insertsIntoExclusiveAndSharedBuffersIncludingSelf() throws Exception {
+        for (int counter : new int[] {1, 2}) {
+            for (boolean spareCapacity : new boolean[] {false, true}) {
+                PhpStringBuffer target = spareCapacity ? create(ascii("abc"), counter) : createExact(ascii("abc"), counter);
+                byte[] original = storage(target);
+                PhpStringBuffer result = target.insert(target, 1);
+                assertArrayEquals(ascii("aabcbc"), contents(result));
+                assertEquals(counter == 1, target == result);
+                assertEquals(counter == 1 && spareCapacity, original == storage(result));
+                assertEquals(counter, COUNTER.getInt(target));
+                assertEquals(1, COUNTER.getInt(result));
+                if (counter == 2) {
+                    assertArrayEquals(ascii("abc"), contents(target));
+                    assertSame(original, storage(target));
+                }
+            }
+        }
+    }
+
+    @Test
+    void overwritesOverlappingBytesAndDetachesSharedWrites() throws Exception {
+        PhpStringBuffer target = create(ascii("abcde"), 1);
+        byte[] original = storage(target);
+        assertSame(target, target.set(1, original, 0, 4));
+        assertSame(original, storage(target));
+        assertArrayEquals(ascii("aabcd"), contents(target));
+        target.share();
+        PhpStringBuffer changed = target.set(1, ascii("XYZ"));
+        assertNotSame(target, changed);
+        assertArrayEquals(ascii("aXYZd"), contents(changed));
+        assertArrayEquals(ascii("aabcd"), contents(target));
+        assertThrows(IndexOutOfBoundsException.class, () -> target.set(4, ascii("XY")));
+        assertThrows(IndexOutOfBoundsException.class, () -> target.insert(changed, 6));
+        assertEquals(2, COUNTER.getInt(target));
+        assertSame(original, storage(target));
+    }
+
+    @Test
     void growingReplacementReusesSpareCapacity() throws Exception {
         PhpStringBuffer target = create(ascii("abab"), 1);
         byte[] originalStorage = storage(target);
@@ -165,6 +204,18 @@ class PhpStringBufferSearchReplaceTest {
         assertSame(originalStorage, storage(target));
         assertArrayEquals(ascii("XYZbXYZb"), contents(result.buffer()));
         assertEquals(2, result.count());
+        result.buffer().release();
+        assertEquals(1, COUNTER.getInt(target));
+    }
+
+    @Test
+    void shrinkingReplacementReleasesExcessCapacity() throws Exception {
+        PhpStringBuffer target = new PhpStringBuffer(Arrays.copyOf(ascii("abba"), 8192), 4);
+        PhpStringBuffer.ReplaceResult result = target.replaceAllWithCount(
+                create(ascii("b"), 1), PhpStringBuffer.EMPTY_BUFFER);
+        assertSame(target, result.buffer());
+        assertEquals(2, result.count());
+        assertArrayEquals(ascii("aa"), storage(target));
         result.buffer().release();
         assertEquals(1, COUNTER.getInt(target));
     }
@@ -195,7 +246,7 @@ class PhpStringBufferSearchReplaceTest {
     // "aaaa" 中把 "aa" 换成相同的 "aa"，内容虽然没变，仍要记录替换了两次。
     // 分两次调用先把 "A" 换成 "B"、再把 "B" 换成 "C"，最终应得到 "C"。
     @Test
-    void replacementDoesNotReprocessInsertedBytesOrOverlappingMatches() throws Exception {
+    void replacementDoesNotReprocessInsertedBytesOrOverlappingMatches() {
         PhpStringBuffer.ReplaceResult result = create(ascii("aaa"), 1)
                 .replaceAllWithCount(create(ascii("aa"), 1), create(ascii("b"), 1));
         assertArrayEquals(ascii("ba"), contents(result.buffer()));
@@ -237,9 +288,11 @@ class PhpStringBufferSearchReplaceTest {
     // 缓冲区被多处共用时，原内容也要保留。
     @Test
     void replacementHandlesAliasedNeedleAndReplacement() throws Exception {
+        verifyReplacement(ascii("baba"), ascii("a"), ascii("baba"), false, false, true);
         for (byte[] text : new byte[][] {ascii("a"), ascii("aaaa"), ascii("ababa"), {0, -1, 0}}) {
             verifyReplacement(text, text, ascii("XY"), true, true, false);
             verifyReplacement(text, new byte[] {text[0]}, text, true, false, true);
+            verifyReplacement(text, new byte[] {text[0]}, text, false, false, true);
             verifyReplacement(text, text, text, true, true, true);
         }
     }
@@ -298,9 +351,10 @@ class PhpStringBufferSearchReplaceTest {
             }
             assertThrows(NullPointerException.class, () -> target.replaceAll(null, replacement));
             assertThrows(NullPointerException.class, () -> target.replaceAll(needle, null));
+            //noinspection DataFlowIssue
             assertThrows(NullPointerException.class, () -> target.replaceRange(0, 1, null));
             // Model a huge replacement length without allocating multi-gigabyte arrays.
-            SIZE.setInt(replacement, Integer.MAX_VALUE);
+            SIZE.setInt(BYTES.get(replacement), Integer.MAX_VALUE);
             assertThrows(OutOfMemoryError.class, () -> target.replaceAll(needle, replacement));
             assertThrows(OutOfMemoryError.class, () -> target.replaceRange(0, 0, replacement));
             assertArrayEquals(text, contents(target));
@@ -383,9 +437,9 @@ class PhpStringBufferSearchReplaceTest {
         if (!replacementAlias) assertEquals(1, COUNTER.getInt(source));
     }
 
-    private static Field field(String name) {
+    private static Field field(Class<?> owner, String name) {
         try {
-            Field field = PhpStringBuffer.class.getDeclaredField(name);
+            Field field = owner.getDeclaredField(name);
             field.setAccessible(true);
             return field;
         } catch (ReflectiveOperationException error) {
@@ -393,25 +447,20 @@ class PhpStringBufferSearchReplaceTest {
         }
     }
 
-    // The buffer's construction API is still being developed; reflection is confined to fixture setup.
-    private static PhpStringBuffer create(byte[] data, int counter) throws Exception {
-        PhpStringBuffer value = new PhpStringBuffer();
+    private static PhpStringBuffer create(byte[] data, int counter) {
         byte[] bytes = Arrays.copyOf(data, data.length + 7);
         Arrays.fill(bytes, data.length, bytes.length, (byte) 0x5a);
-        BUFFER.set(value, bytes);
-        SIZE.setInt(value, data.length);
-        COUNTER.setInt(value, counter);
-        return value;
+        PhpStringBuffer value = new PhpStringBuffer(bytes, data.length);
+        return counter == 1 ? value : value.share();
     }
 
-    private static PhpStringBuffer createExact(byte[] data, int counter) throws Exception {
-        PhpStringBuffer value = create(data, counter);
-        BUFFER.set(value, data.clone());
-        return value;
+    private static PhpStringBuffer createExact(byte[] data, int counter) {
+        PhpStringBuffer value = new PhpStringBuffer(data.clone());
+        return counter == 1 ? value : value.share();
     }
 
     private static byte[] storage(PhpStringBuffer value) throws Exception {
-        return (byte[]) BUFFER.get(value);
+        return (byte[]) BUFFER.get(BYTES.get(value));
     }
 
     private static byte[] contents(PhpStringBuffer value) {
