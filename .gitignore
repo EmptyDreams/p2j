@@ -42,3 +42,4 @@ bin/
 ### AI ###
 .codex
 AGENTS.md
+.agents
