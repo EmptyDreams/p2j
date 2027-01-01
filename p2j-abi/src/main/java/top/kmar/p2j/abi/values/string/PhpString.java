@@ -10,7 +10,6 @@
 package top.kmar.p2j.abi.values.string;
 
 import org.jspecify.annotations.Nullable;
-import top.kmar.p2j.abi.exceptions.P2jInternalException;
 import top.kmar.p2j.abi.exceptions.PhpTypeError;
 import top.kmar.p2j.abi.values.IPhpData;
 import top.kmar.p2j.abi.values.IRefCounted;
@@ -49,7 +48,7 @@ public final class PhpString implements IRefCounted {
 
     @Override
     public void release() {
-        if (owners == 0) throw new P2jInternalException("No string owner to release");
+        if (owners == 0) throw new IllegalStateException("No string owner to release");
         --owners;
     }
 

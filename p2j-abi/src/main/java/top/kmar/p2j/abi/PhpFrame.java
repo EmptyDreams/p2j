@@ -1,7 +1,6 @@
 package top.kmar.p2j.abi;
 
 import org.jspecify.annotations.Nullable;
-import top.kmar.p2j.abi.exceptions.P2jInternalException;
 import top.kmar.p2j.abi.utils.MathUtils;
 import top.kmar.p2j.abi.values.IPhpData;
 import top.kmar.p2j.abi.values.IRefCounted;
@@ -96,7 +95,7 @@ public final class PhpFrame implements AutoCloseable {
     }
 
     private void ensureOpen() {
-        if (closed) throw new P2jInternalException("Frame is closed");
+        if (closed) throw new IllegalStateException("Frame is closed");
     }
 
 }
