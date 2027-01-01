@@ -2,6 +2,7 @@ package top.kmar.p2j.abi;
 
 import org.junit.jupiter.api.Test;
 import top.kmar.p2j.abi.exceptions.PhpException;
+import top.kmar.p2j.abi.values.ISlotContent;
 import top.kmar.p2j.abi.values.PhpInt;
 import top.kmar.p2j.abi.values.PhpNull;
 import top.kmar.p2j.abi.values.PhpReference;
@@ -157,6 +158,23 @@ class PhpFrameTest {
             assertSame(PhpNull.INSTANCE, last.get());
             frame.setLocal(1, value);
             assertThrows(IllegalStateException.class, () -> frame.local(1));
+        }
+    }
+
+    @Test
+    void boundLocalCannotLoseItsHoldThroughTheFrameApi() {
+        assertThrows(NoSuchMethodException.class,
+                () -> PhpFrame.class.getMethod("updateLocal", int.class, ISlotContent.class));
+        try (PhpFrame frame = new PhpFrame(2)) {
+            PhpValue a = frame.local(0);
+            PhpValue b = frame.local(1);
+            a.set(new PhpString(new byte[] {'1', '2'}));
+            b.assign(a);
+            assertThrows(IllegalStateException.class, () -> frame.setLocal(0, PhpNull.INSTANCE));
+            assertThrows(IllegalStateException.class, () -> frame.clearLocal(0));
+            a.set(a.toPhpString().set(0, (byte) '9'));
+            assertEquals(92, a.toLong());
+            assertEquals(12, b.toLong());
         }
     }
 

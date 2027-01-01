@@ -123,6 +123,47 @@ class PhpReferenceTest {
     }
 
     @Test
+    void releasedReferenceCannotReachDataStillOwnedByAnotherSlot() {
+        PhpString original = new PhpString(new byte[] {'1', '2'});
+        PhpValue source = new PhpValue(original);
+        PhpReference reference = source.reference();
+        PhpValue copy = new PhpValue();
+        copy.assign(source);
+        source.unset();
+        assertSame(original, copy.toPhpString().set(0, (byte) '9'));
+        assertEquals(92, copy.toLong());
+
+        assertThrows(IllegalStateException.class, reference::read);
+        assertThrows(IllegalStateException.class, () -> reference.write(new PhpInt(3)));
+        assertThrows(IllegalStateException.class, reference::asReference);
+        assertThrows(IllegalStateException.class, reference::share);
+        assertThrows(IllegalStateException.class, reference::release);
+        assertThrows(IllegalStateException.class, () -> copy.bind(reference));
+        assertSame(original, copy.get());
+        assertTrue(original.isExclusive());
+        copy.unset();
+    }
+
+    @Test
+    void failedReferenceAcquisitionPreservesTheFrameLedger() {
+        PhpReference reference = PhpNull.INSTANCE.asReference();
+        assertSame(PhpNull.INSTANCE, reference.read());
+        try (PhpFrame frame = new PhpFrame(1)) {
+            int mark = frame.mark();
+            frame.hold(reference);
+            frame.releaseTo(mark);
+            PhpValue local = frame.local(0);
+            PhpString original = new PhpString();
+            local.set(original);
+            assertThrows(IllegalStateException.class, () -> frame.hold(reference));
+            assertEquals(mark, frame.mark());
+            assertThrows(IllegalStateException.class, () -> local.bind(reference));
+            assertSame(original, local.get());
+            assertTrue(original.isExclusive());
+        }
+    }
+
+    @Test
     void closedSlotCannotChangeAReferenceThatStillHasOtherOwners() {
         PhpValue live = new PhpValue(new PhpInt(1));
         PhpValue closed;

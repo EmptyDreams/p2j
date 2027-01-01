@@ -14,7 +14,7 @@ import java.util.Objects;
  */
 public final class PhpValue {
 
-    private final @Nullable PhpFrame frame;
+    private final @Nullable LocalSlots frame;
     private final int index;
     private ISlotContent content = PhpNull.INSTANCE;
 
@@ -30,9 +30,9 @@ public final class PhpValue {
     }
 
     /** 由 {@link PhpFrame#local(int)} 创建，只在所属帧存活期间有效。 */
-    public PhpValue(PhpFrame frame, int index) {
-        frame.bindLocal(index);
+    public PhpValue(@SuppressWarnings("NullableProblems") PhpFrame frame, int index) {
         this.frame = frame;
+        this.frame.bindLocal(index);
         this.index = index;
     }
 
