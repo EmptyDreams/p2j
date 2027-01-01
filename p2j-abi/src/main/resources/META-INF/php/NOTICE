@@ -2,7 +2,7 @@ p2j-abi
 第三方声明
 
 PHP 字符串替换
-  本地文件  PhpStringBuffer.java、ByteArrayList.java
+  本地文件  PhpString.java、ByteArrayList.java
   行为参考  PHP 8.5.13，ext/standard/string.c 中的 php_str_to_str_ex、
             str_replace 的空模式分支、substr_replace 的字符串复制分支
             https://github.com/php/php-src/blob/php-8.5.13/ext/standard/string.c

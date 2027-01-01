@@ -59,6 +59,10 @@ final class ByteArrayList {
         return buffer[Objects.checkIndex(index, size)];
     }
 
+    byte[] toByteArray() {
+        return Arrays.copyOf(buffer, size);
+    }
+
     /**
      * 从指定位置开始正向搜索。
      * @param needle 要搜索的字节序列

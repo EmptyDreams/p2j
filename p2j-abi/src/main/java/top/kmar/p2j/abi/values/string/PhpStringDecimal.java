@@ -37,7 +37,7 @@ final class PhpStringDecimal {
     private PhpStringDecimal() { }
 
     /** 返回绝对值；符号（包括负零）由调用方统一应用。 */
-    static double toDouble(PhpStringBuffer bytes, PhpStringNumeric.Parsed parsed) {
+    static double toDouble(PhpString bytes, PhpStringNumeric.Parsed parsed) {
         int first = parsed.start();
         while (first < parsed.mantissaEnd()
                 && (bytes.get(first) == '+' || bytes.get(first) == '-'
@@ -87,7 +87,7 @@ final class PhpStringDecimal {
         return roundToDouble(numerator, denominator);
     }
 
-    private static BigInteger readCoefficient(PhpStringBuffer bytes, int first, int last) {
+    private static BigInteger readCoefficient(PhpString bytes, int first, int last) {
         BigInteger value = BigInteger.ZERO;
         int chunk = 0;
         int count = 0;

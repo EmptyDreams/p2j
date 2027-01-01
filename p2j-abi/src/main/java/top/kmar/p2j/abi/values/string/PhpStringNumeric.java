@@ -36,7 +36,7 @@ final class PhpStringNumeric {
                   int fractionDigits, int explicitExponent, boolean exponentClamped,
                   boolean integerFits) {
 
-        boolean isComplete(PhpStringBuffer bytes) {
+        boolean isComplete(PhpString bytes) {
             if (kind == Kind.NONE) {
                 return false;
             }
@@ -63,7 +63,7 @@ final class PhpStringNumeric {
                     ? DoublePath.FAST : DoublePath.SLOW;
         }
 
-        double toDouble(PhpStringBuffer bytes) {
+        double toDouble(PhpString bytes) {
             DoublePath path = doublePath();
             double value = switch (path) {
                 case ZERO -> 0.0;
@@ -80,7 +80,7 @@ final class PhpStringNumeric {
         }
     }
 
-    static Parsed scan(PhpStringBuffer bytes) {
+    static Parsed scan(PhpString bytes) {
         int size = bytes.size();
         int position = 0;
         while (position < size && isSpace(bytes.get(position))) {
@@ -183,7 +183,7 @@ final class PhpStringNumeric {
     }
 
     /** 对应 Zend 的 strcmp，包含数字之后的字节和尾部 NUL 哨兵。 */
-    private static int compareLongMinDigits(PhpStringBuffer bytes, int position) {
+    private static int compareLongMinDigits(PhpString bytes, int position) {
         for (int i = 0; i < LONG_MIN_DIGITS.length(); ++i) {
             int actual = byteOrZero(bytes, position + i);
             int expected = LONG_MIN_DIGITS.charAt(i);
@@ -194,7 +194,7 @@ final class PhpStringNumeric {
         return Integer.compare(byteOrZero(bytes, position + LONG_MIN_DIGITS.length()), 0);
     }
 
-    private static int byteOrZero(PhpStringBuffer bytes, int position) {
+    private static int byteOrZero(PhpString bytes, int position) {
         return position < bytes.size() ? bytes.get(position) & 0xff : 0;
     }
 
@@ -207,7 +207,7 @@ final class PhpStringNumeric {
     }
 
     /** 翻译自 zendi_smart_strcmp，保留运算顺序及 oflow_info 回退。 */
-    static int compare(PhpStringBuffer left, PhpStringBuffer right) {
+    static int compare(PhpString left, PhpString right) {
         Parsed a = scan(left);
         Parsed b = scan(right);
         if (!a.isComplete(left) || !b.isComplete(right)) {

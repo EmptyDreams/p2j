@@ -231,7 +231,7 @@ class PhpStringNumericTest {
     // 给 compareLoose 传入 Java 的 null 时，应抛出 NullPointerException。
     @Test
     void observesEffectiveBytesAndUnsignedBinaryOrder() {
-        PhpStringBuffer bytes = new PhpStringBuffer().insert(new PhpStringBuffer(new byte[] {'1', '2'}), 0);
+        PhpString bytes = new PhpString().insert(new PhpString(new byte[] {'1', '2'}), 0);
         var parsed = PhpStringNumeric.scan(bytes);
         assertEquals(2, parsed.end());
         assertEquals(12, parsed.longValue());
@@ -299,9 +299,13 @@ class PhpStringNumericTest {
             Process version = new ProcessBuilder(executable, "-n", "-r",
                     "echo PHP_MAJOR_VERSION, '.', PHP_MINOR_VERSION, ':', PHP_INT_SIZE;")
                     .redirectErrorStream(true).start();
-            assertTrue(version.waitFor(10, TimeUnit.SECONDS), "PHP version check timed out");
-            assumeTrue(version.exitValue() == 0 && version.inputReader().readAllLines().equals(List.of("8.5:8")),
-                    "Differential test requires PHP 8.5 x64; set P2J_PHP_EXECUTABLE");
+            try (var versionOutput = version.inputReader()) {
+                assertTrue(version.waitFor(10, TimeUnit.SECONDS), "PHP version check timed out");
+                assumeTrue(version.exitValue() == 0 && versionOutput.readAllLines().equals(List.of("8.5:8")),
+                        "Differential test requires PHP 8.5 x64; set P2J_PHP_EXECUTABLE");
+            } finally {
+                version.destroyForcibly();
+            }
         } catch (java.io.IOException missingPhp) {
             assumeTrue(false, "PHP not installed; fixed PHP fixtures still run");
         }
@@ -318,7 +322,11 @@ class PhpStringNumericTest {
         }
         Process oracle = new ProcessBuilder(executable, "-n", script.toString()).redirectErrorStream(true).start();
         try (var workers = Executors.newVirtualThreadPerTaskExecutor()) {
-            var output = workers.submit(() -> oracle.inputReader(StandardCharsets.UTF_8).readAllLines());
+            var output = workers.submit(() -> {
+                try (var reader = oracle.inputReader(StandardCharsets.UTF_8)) {
+                    return reader.readAllLines();
+                }
+            });
             var writer = workers.submit(() -> {
                 try (var stdin = oracle.outputWriter(StandardCharsets.UTF_8)) {
                     for (String request : requests) {
@@ -370,6 +378,8 @@ class PhpStringNumericTest {
             double value = Double.longBitsToDouble(random.nextLong() & 0x7fefffffffffffffL);
             BigDecimal lower = new BigDecimal(value);
             BigDecimal upper = new BigDecimal(Math.nextUp(value));
+            // 除以 2 总能得到有限小数，这里需要保留精确的中点。
+            //noinspection BigDecimalMethodWithoutRoundingCalled
             BigDecimal midpoint = lower.add(upper).divide(BigDecimal.valueOf(2));
             BigDecimal epsilon = BigDecimal.ONE.scaleByPowerOfTen(-midpoint.scale() - 1);
             inputs.add(midpoint.toPlainString());
@@ -411,7 +421,7 @@ class PhpStringNumericTest {
     }
 
     private static void assertPath(String value, PhpStringNumeric.DoublePath expected) {
-        assertEquals(expected, PhpStringNumeric.scan(new PhpStringBuffer(value.getBytes(StandardCharsets.US_ASCII))).doublePath(), value);
+        assertEquals(expected, PhpStringNumeric.scan(new PhpString(value.getBytes(StandardCharsets.US_ASCII))).doublePath(), value);
     }
 
     // 预期的 64 位结果已用 PHP 8.5.13 x64 核对。

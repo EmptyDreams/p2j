@@ -7,30 +7,45 @@ import java.util.Objects;
 /**
  * 可变的 PHP 变量值单元，数据与类型行为由 {@link IPhpData} 实现。
  *
- * <p>普通赋值使用 {@code lhs.set(rhs.get().copy())}，set 只替换引用。
+ * <p>普通赋值使用 {@code lhs.assign(rhs)}，每个槽登记自己持有的字符串。
  * 引用赋值让多个变量共享同一个 PhpValue 实例。
  * 数组的写入和写时复制通过专门的修改路径处理，不使用 set 完成元素修改。
  */
 public final class PhpValue {
 
-    private IPhpData value;
+    private IPhpData value = PhpNull.INSTANCE;
 
     public PhpValue() {
-        this(PhpNull.INSTANCE);
     }
 
-    /** 直接保存数据引用，不隐式执行 copy。 */
+    /** 接收数据并为本槽登记持有。 */
     public PhpValue(IPhpData value) {
-        this.value = Objects.requireNonNull(value, "value");
+        set(value);
     }
 
+    /** 借用当前值。需要独立保存时可赋给其他槽，或用 copy 获取副本。 */
     public IPhpData get() {
         return value;
     }
 
-    /** 对应 PHP 的赋值操作，只替换引用；调用方按需要先执行 copy。 */
+    /** 接收求值结果。写回自身、整串替换和未命中都按结果身份结算。 */
     public void set(IPhpData value) {
-        this.value = Objects.requireNonNull(value, "value");
+        Objects.requireNonNull(value, "value");
+        if (this.value == value) return;
+        if (value instanceof PhpString incoming) incoming.share();
+        if (this.value instanceof PhpString outgoing) outgoing.release();
+        this.value = value;
+    }
+
+    /** 从另一个 PHP 槽按值赋值。字符串可以共享到首次写入。 */
+    public void assign(PhpValue source) {
+        if (this == source) return;
+        IPhpData incoming = source.value;
+        set(incoming instanceof PhpString ? incoming : incoming.copy());
+    }
+
+    public void unset() {
+        set(PhpNull.INSTANCE);
     }
 
     public boolean toBoolean() {
