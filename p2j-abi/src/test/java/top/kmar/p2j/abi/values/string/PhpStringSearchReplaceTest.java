@@ -1,6 +1,7 @@
 package top.kmar.p2j.abi.values.string;
 
 import org.junit.jupiter.api.Test;
+import top.kmar.p2j.abi.values.IRefCounted;
 import top.kmar.p2j.abi.values.PhpValue;
 
 import java.io.ByteArrayOutputStream;
@@ -17,6 +18,21 @@ class PhpStringSearchReplaceTest {
     private static final Field OWNERS = field(PhpString.class, "owners");
     private static final Field BUFFER = field(ByteArrayList.class, "buffer");
     private static final Field SIZE = field(ByteArrayList.class, "size");
+
+    @Test
+    void exclusiveOwnershipRequiresExactlyOneSlotOrTemporary() {
+        IRefCounted value = new PhpString(ascii("abc"));
+        assertFalse(value.isExclusive());
+        PhpValue slot = new PhpValue(value);
+        assertTrue(value.isExclusive());
+        assertSame(value, value.share());
+        assertFalse(value.isExclusive());
+        slot.set(value);
+        value.release();
+        assertTrue(value.isExclusive());
+        slot.unset();
+        assertFalse(value.isExclusive());
+    }
 
     @Test
     void slotsShareUntilWriteAndReleaseThePreviousOwner() {

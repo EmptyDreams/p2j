@@ -13,6 +13,7 @@ import org.jspecify.annotations.Nullable;
 import top.kmar.p2j.abi.exceptions.P2jInternalException;
 import top.kmar.p2j.abi.exceptions.PhpTypeError;
 import top.kmar.p2j.abi.values.IPhpData;
+import top.kmar.p2j.abi.values.IRefCounted;
 import top.kmar.p2j.abi.values.PhpFloat;
 import top.kmar.p2j.abi.values.PhpInt;
 
@@ -22,7 +23,7 @@ import java.util.Objects;
  * PHP 字节字符串。持有方登记共享关系，字符串操作返回结果时由接收方登记。
  * 独占的写入目标可以原地修改；需要保留原值时应先为它取得独立持有。
  */
-public final class PhpString implements IPhpData {
+public final class PhpString implements IRefCounted {
 
     private final ByteArrayList bytes;
     private int owners;
@@ -40,16 +41,21 @@ public final class PhpString implements IPhpData {
         bytes = new ByteArrayList(storage, size);
     }
 
-    /** 新增一个独立持有。 */
+    @Override
     public PhpString share() {
         owners = Math.incrementExact(owners);
         return this;
     }
 
-    /** 释放变量槽或临时值持有的一份引用。 */
+    @Override
     public void release() {
         if (owners == 0) throw new P2jInternalException("No string owner to release");
         --owners;
+    }
+
+    @Override
+    public boolean isExclusive() {
+        return owners == 1;
     }
 
     public int size() {
@@ -133,7 +139,7 @@ public final class PhpString implements IPhpData {
 
     /** 共享时将原串只用作数据源，由字节操作直接写入新目标。 */
     private PhpString writeTarget() {
-        return owners == 1 ? this : new PhpString();
+        return isExclusive() ? this : new PhpString();
     }
 
     @Override
