@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 import top.kmar.p2j.abi.exceptions.PhpException;
 import top.kmar.p2j.abi.values.PhpInt;
 import top.kmar.p2j.abi.values.PhpNull;
+import top.kmar.p2j.abi.values.PhpReference;
 import top.kmar.p2j.abi.values.PhpValue;
 import top.kmar.p2j.abi.values.string.PhpString;
 
@@ -69,23 +70,28 @@ class PhpFrameTest {
     }
 
     @Test
-    void referenceWritesBelongToCallerEvenWhenCalleeThrows() {
+    void referenceWritesSurviveExceptionalCalleeExit() {
         PhpString original = new PhpString(new byte[] {'1'});
         PhpString replacement = new PhpString(new byte[] {'2'});
         try (PhpFrame caller = new PhpFrame(1)) {
             PhpValue argument = caller.local(0);
             argument.set(original);
+            int mark = caller.mark();
+            PhpReference reference = caller.hold(argument.reference());
             assertThrows(PhpException.class, () -> {
-                try (PhpFrame callee = new PhpFrame(1)) {
-                    PhpValue saved = callee.local(0);
-                    saved.assign(argument);
-                    argument.set(replacement);
+                try (PhpFrame callee = new PhpFrame(2)) {
+                    PhpValue parameter = callee.local(0);
+                    parameter.bind(reference);
+                    PhpValue saved = callee.local(1);
+                    saved.assign(parameter);
+                    parameter.set(replacement);
                     assertSame(original, saved.get());
                     assertTrue(original.isExclusive());
                     assertTrue(replacement.isExclusive());
                     throw new PhpException("Call failed");
                 }
             });
+            caller.releaseTo(mark);
             assertFalse(original.isExclusive());
             assertSame(replacement, argument.get());
             assertTrue(replacement.isExclusive());

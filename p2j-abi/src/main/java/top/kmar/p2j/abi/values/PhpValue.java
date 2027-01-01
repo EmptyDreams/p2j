@@ -10,13 +10,13 @@ import java.util.Objects;
  * 可变的 PHP 变量值单元，数据与类型行为由 {@link IPhpData} 实现。
  *
  * <p>普通赋值使用 {@code lhs.assign(rhs)}。局部槽由所属帧管理持有，独立槽自行管理。
- * 按引用传参时共享同一槽，写入仍由该槽的所有者记账。
+ * 按引用传参时，各自的槽通过 {@link #bind(PhpReference)} 绑定到同一引用容器。
  */
 public final class PhpValue {
 
     private final @Nullable PhpFrame frame;
     private final int index;
-    private IPhpData value = PhpNull.INSTANCE;
+    private ISlotContent content = PhpNull.INSTANCE;
 
     public PhpValue() {
         frame = null;
@@ -36,34 +36,63 @@ public final class PhpValue {
         this.index = index;
     }
 
-    /** 借用当前值。需要独立保存时可赋给其他槽，或用 copy 获取副本。 */
-    public IPhpData get() {
+    private void ensureOpen() {
         if (frame != null) frame.ensureOpen();
-        return value;
     }
 
-    /** 接收求值结果。写回自身、整串替换和未命中都按结果身份结算。 */
-    public void set(IPhpData value) {
+    private void install(ISlotContent next) {
+        if (content == next) return;
         if (frame != null) {
-            frame.updateLocal(index, value);
+            frame.updateLocal(index, next);
         } else {
-            Objects.requireNonNull(value, "value");
-            if (this.value == value) return;
-            if (value instanceof IRefCounted incoming) incoming.share();
-            if (this.value instanceof IRefCounted outgoing) outgoing.release();
+            IShareable.replace(content, next);
         }
-        this.value = value;
+        content = next;
+    }
+
+    /** 借用当前值。需要独立保存时可赋给其他槽，或用 copy 获取副本。 */
+    public IPhpData get() {
+        ensureOpen();
+        return content.read();
+    }
+
+    /** 普通写入保留已有的引用绑定。 */
+    public void set(IPhpData value) {
+        ensureOpen();
+        install(content.write(value));
     }
 
     /** 从另一个 PHP 槽按值赋值，支持写时复制的值由两个槽共享。 */
     public void assign(PhpValue source) {
         IPhpData incoming = source.get();
         if (this == source) return;
-        set(incoming instanceof IRefCounted ? incoming : incoming.copy());
+        set(incoming.forAssignment());
     }
 
+    /** 取得本槽的引用。按引用实参在求值时可用 frame.hold(slot.reference()) 保留绑定。 */
+    public PhpReference reference() {
+        ensureOpen();
+        PhpReference reference = content.asReference();
+        install(reference);
+        return reference;
+    }
+
+    /** 对应 PHP 的引用赋值，替换当前名字的绑定。 */
+    public void bind(PhpValue source) {
+        ensureOpen();
+        if (this != source) install(source.reference());
+    }
+
+    /** 形参绑定到实参求值时取得的引用。 */
+    public void bind(PhpReference reference) {
+        ensureOpen();
+        install(Objects.requireNonNull(reference, "reference"));
+    }
+
+    /** 只解除本槽的持有，其他别名继续使用原来的引用。 */
     public void unset() {
-        set(PhpNull.INSTANCE);
+        ensureOpen();
+        install(PhpNull.INSTANCE);
     }
 
     public boolean toBoolean() {

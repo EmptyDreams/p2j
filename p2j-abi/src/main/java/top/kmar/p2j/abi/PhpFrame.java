@@ -2,8 +2,8 @@ package top.kmar.p2j.abi;
 
 import org.jspecify.annotations.Nullable;
 import top.kmar.p2j.abi.utils.MathUtils;
-import top.kmar.p2j.abi.values.IPhpData;
-import top.kmar.p2j.abi.values.IRefCounted;
+import top.kmar.p2j.abi.values.IShareable;
+import top.kmar.p2j.abi.values.ISlotContent;
 import top.kmar.p2j.abi.values.PhpNull;
 import top.kmar.p2j.abi.values.PhpValue;
 
@@ -17,14 +17,14 @@ import java.util.Objects;
  */
 public final class PhpFrame implements AutoCloseable {
 
-    private static final IRefCounted[] EMPTY = new IRefCounted[0];
+    private static final IShareable[] EMPTY = new IShareable[0];
 
     private final int localCount;
     // 编译器按编号顺序创建局部槽时，只需记录已分配的前缀长度。
     private int boundPrefix;
     private @Nullable BitSet otherBindings;
-    private @Nullable IRefCounted[] locals = EMPTY;
-    private @Nullable IRefCounted[] temporaries = EMPTY;
+    private @Nullable IShareable[] locals = EMPTY;
+    private @Nullable IShareable[] temporaries = EMPTY;
     private int top;
     private boolean closed;
 
@@ -33,7 +33,7 @@ public final class PhpFrame implements AutoCloseable {
         this.localCount = localCount;
     }
 
-    /** 在函数入口为指定编号创建唯一的局部槽。引用传递时直接共享该槽。 */
+    /** 在函数入口为指定编号创建唯一的局部槽。引用形参也有自己的槽。 */
     public PhpValue local(int index) {
         return new PhpValue(this, index);
     }
@@ -61,22 +61,22 @@ public final class PhpFrame implements AutoCloseable {
     }
 
     /** 直接登记尚未绑定 PhpValue 的槽。已绑定的槽通过 PhpValue.set 写入。 */
-    public void setLocal(int index, IPhpData value) {
+    public void setLocal(int index, ISlotContent value) {
         checkUnbound(index);
         updateLocal(index, value);
     }
 
     /** 由所属槽在右侧求值成功后更新持有，写入基础值时释放旧持有。 */
-    public void updateLocal(int index, IPhpData value) {
+    public void updateLocal(int index, ISlotContent value) {
         ensureOpen();
         Objects.checkIndex(index, localCount);
         Objects.requireNonNull(value, "value");
-        IRefCounted next = value instanceof IRefCounted counted ? counted : null;
+        IShareable next = value instanceof IShareable shared ? shared : null;
         if (locals.length == 0) {
             if (next == null) return;
-            locals = new IRefCounted[localCount];
+            locals = new IShareable[localCount];
         }
-        IRefCounted previous = locals[index];
+        IShareable previous = locals[index];
         if (previous == next) return;
         if (next != null) next.share();
         locals[index] = next;
@@ -93,11 +93,11 @@ public final class PhpFrame implements AutoCloseable {
         return top;
     }
 
-    /** 在实参求值处保留当前值，后续实参可以安全改写源槽。 */
-    public <T extends IPhpData> T hold(T value) {
+    /** 按值传参时保留求值结果，按引用传参时保留引用容器。 */
+    public <T extends ISlotContent> T hold(T value) {
         ensureOpen();
         Objects.requireNonNull(value, "value");
-        if (value instanceof IRefCounted counted) {
+        if (value instanceof IShareable counted) {
             if (top == temporaries.length) {
                 //noinspection SuspiciousNameCombination
                 int capacity = top == 0 ? 4 : MathUtils.increaseByHalf(top);
@@ -114,7 +114,7 @@ public final class PhpFrame implements AutoCloseable {
         ensureOpen();
         if (mark < 0 || mark > top) throw new IllegalArgumentException("Invalid temporary mark: " + mark);
         while (top > mark) {
-            IRefCounted value = Objects.requireNonNull(temporaries[--top]);
+            IShareable value = Objects.requireNonNull(temporaries[--top]);
             temporaries[top] = null;
             value.release();
         }
@@ -124,7 +124,7 @@ public final class PhpFrame implements AutoCloseable {
     public void close() {
         if (closed) return;
         releaseTo(0);
-        for (IRefCounted local : locals) {
+        for (IShareable local : locals) {
             if (local != null) local.release();
         }
         locals = EMPTY;
