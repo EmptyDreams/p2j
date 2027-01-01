@@ -5,8 +5,10 @@ import top.kmar.p2j.abi.utils.MathUtils;
 import top.kmar.p2j.abi.values.IPhpData;
 import top.kmar.p2j.abi.values.IRefCounted;
 import top.kmar.p2j.abi.values.PhpNull;
+import top.kmar.p2j.abi.values.PhpValue;
 
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.Objects;
 
 /**
@@ -18,6 +20,9 @@ public final class PhpFrame implements AutoCloseable {
     private static final IRefCounted[] EMPTY = new IRefCounted[0];
 
     private final int localCount;
+    // 编译器按编号顺序创建局部槽时，只需记录已分配的前缀长度。
+    private int boundPrefix;
+    private @Nullable BitSet otherBindings;
     private @Nullable IRefCounted[] locals = EMPTY;
     private @Nullable IRefCounted[] temporaries = EMPTY;
     private int top;
@@ -28,8 +33,41 @@ public final class PhpFrame implements AutoCloseable {
         this.localCount = localCount;
     }
 
-    /** 右侧求值成功后更新槽的持有，写入基础值时释放旧持有。 */
+    /** 在函数入口为指定编号创建唯一的局部槽。引用传递时直接共享该槽。 */
+    public PhpValue local(int index) {
+        return new PhpValue(this, index);
+    }
+
+    /** 由 PhpValue 构造时登记。帧只记录编号和持有的数据，槽本身由调用方保存。 */
+    public void bindLocal(int index) {
+        checkUnbound(index);
+        if (locals.length != 0 && locals[index] != null) {
+            throw new IllegalStateException("Local already holds a value: " + index);
+        }
+        if (index == boundPrefix) {
+            boundPrefix++;
+        } else {
+            if (otherBindings == null) otherBindings = new BitSet();
+            otherBindings.set(index);
+        }
+    }
+
+    private void checkUnbound(int index) {
+        ensureOpen();
+        Objects.checkIndex(index, localCount);
+        if (index < boundPrefix || (otherBindings != null && otherBindings.get(index))) {
+            throw new IllegalStateException("Local already bound to a PhpValue: " + index);
+        }
+    }
+
+    /** 直接登记尚未绑定 PhpValue 的槽。已绑定的槽通过 PhpValue.set 写入。 */
     public void setLocal(int index, IPhpData value) {
+        checkUnbound(index);
+        updateLocal(index, value);
+    }
+
+    /** 由所属槽在右侧求值成功后更新持有，写入基础值时释放旧持有。 */
+    public void updateLocal(int index, IPhpData value) {
         ensureOpen();
         Objects.checkIndex(index, localCount);
         Objects.requireNonNull(value, "value");
@@ -91,10 +129,11 @@ public final class PhpFrame implements AutoCloseable {
         }
         locals = EMPTY;
         temporaries = EMPTY;
+        otherBindings = null;
         closed = true;
     }
 
-    private void ensureOpen() {
+    public void ensureOpen() {
         if (closed) throw new IllegalStateException("Frame is closed");
     }
 

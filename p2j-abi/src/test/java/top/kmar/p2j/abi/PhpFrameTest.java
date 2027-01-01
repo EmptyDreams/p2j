@@ -34,21 +34,144 @@ class PhpFrameTest {
     }
 
     @Test
+    void localSlotsShareUntilWriteAndReleaseOnOverwriteOrUnset() {
+        PhpString original = new PhpString(new byte[] {'1', '2'});
+        try (PhpFrame frame = new PhpFrame(2)) {
+            PhpValue a = frame.local(0);
+            PhpValue b = frame.local(1);
+            assertSame(PhpNull.INSTANCE, a.get());
+            a.set(original);
+            a.assign(a);
+            a.set(original);
+            assertTrue(original.isExclusive());
+            b.assign(a);
+            b.assign(a);
+            assertSame(original, b.get());
+            assertFalse(original.isExclusive());
+
+            b.set(b.toPhpString().set(0, (byte) '9'));
+            assertEquals(12, a.toLong());
+            assertEquals(92, b.toLong());
+            assertTrue(original.isExclusive());
+            PhpString changed = b.toPhpString();
+            assertTrue(changed.isExclusive());
+            b.set(new PhpInt(42));
+            assertFalse(changed.isExclusive());
+            assertEquals(42, b.toLong());
+
+            b.assign(a);
+            b.unset();
+            b.unset();
+            assertTrue(original.isExclusive());
+            assertSame(original, a.toPhpString().set(0, (byte) '8'));
+        }
+        assertFalse(original.isExclusive());
+    }
+
+    @Test
+    void referenceWritesBelongToCallerEvenWhenCalleeThrows() {
+        PhpString original = new PhpString(new byte[] {'1'});
+        PhpString replacement = new PhpString(new byte[] {'2'});
+        try (PhpFrame caller = new PhpFrame(1)) {
+            PhpValue argument = caller.local(0);
+            argument.set(original);
+            assertThrows(PhpException.class, () -> {
+                try (PhpFrame callee = new PhpFrame(1)) {
+                    PhpValue saved = callee.local(0);
+                    saved.assign(argument);
+                    argument.set(replacement);
+                    assertSame(original, saved.get());
+                    assertTrue(original.isExclusive());
+                    assertTrue(replacement.isExclusive());
+                    throw new PhpException("Call failed");
+                }
+            });
+            assertFalse(original.isExclusive());
+            assertSame(replacement, argument.get());
+            assertTrue(replacement.isExclusive());
+        }
+        assertFalse(replacement.isExclusive());
+    }
+
+    @Test
+    void independentSlotKeepsItsOwnHoldAfterFrameCloses() {
+        PhpString initial = new PhpString(new byte[] {'1'});
+        PhpValue global = new PhpValue(initial);
+        try (PhpFrame frame = new PhpFrame(1)) {
+            PhpValue local = frame.local(0);
+            local.assign(global);
+            assertFalse(initial.isExclusive());
+            local.set(local.toPhpString().set(0, (byte) '2'));
+            assertEquals(1, global.toLong());
+            global.assign(local);
+            assertFalse(initial.isExclusive());
+            assertFalse(global.toPhpString().isExclusive());
+        }
+        assertEquals(2, global.toLong());
+        assertTrue(global.toPhpString().isExclusive());
+        global.unset();
+    }
+
+    @Test
+    void closedFrameRejectsReadsAndWritesThroughExistingSlots() {
+        PhpFrame frame = new PhpFrame(1);
+        PhpValue local = frame.local(0);
+        PhpString shared = new PhpString(new byte[] {'7'});
+        PhpValue retained = new PhpValue(shared);
+        local.assign(retained);
+        frame.close();
+        assertTrue(shared.isExclusive());
+        assertThrows(IllegalStateException.class, () -> frame.local(0));
+        assertThrows(IllegalStateException.class, local::get);
+        assertThrows(IllegalStateException.class, local::toPhpString);
+        assertThrows(IllegalStateException.class, local::toLong);
+        assertThrows(IllegalStateException.class, () -> retained.compare(local));
+        assertThrows(IllegalStateException.class, () -> retained.assign(local));
+        assertThrows(IllegalStateException.class, () -> local.assign(local));
+        assertThrows(IllegalStateException.class, () -> local.set(shared));
+        assertThrows(IllegalStateException.class, local::unset);
+        assertTrue(shared.isExclusive());
+        retained.unset();
+    }
+
+    @Test
+    void eachLocalNumberHasOnlyOneOwner() {
+        try (PhpFrame frame = new PhpFrame(3)) {
+            assertThrows(IndexOutOfBoundsException.class, () -> frame.local(-1));
+            assertThrows(IndexOutOfBoundsException.class, () -> frame.local(3));
+            PhpValue last = frame.local(2);
+            PhpValue first = frame.local(0);
+            PhpString value = new PhpString();
+            first.set(value);
+            assertThrows(IllegalStateException.class, () -> frame.local(0));
+            assertThrows(IllegalStateException.class, () -> frame.local(2));
+            assertThrows(IllegalStateException.class, () -> frame.clearLocal(0));
+            assertThrows(IllegalStateException.class, () -> frame.setLocal(2, value));
+            assertTrue(value.isExclusive());
+            assertSame(PhpNull.INSTANCE, last.get());
+            frame.setLocal(1, value);
+            assertThrows(IllegalStateException.class, () -> frame.local(1));
+        }
+    }
+
+    @Test
     void keepsEarlierArgumentStableWhileLaterArgumentWritesToSource() {
         PhpString original = new PhpString(new byte[] {'1', '2'});
         try (PhpFrame frame = new PhpFrame(2)) {
-            frame.setLocal(0, original);
+            PhpValue source = frame.local(0);
+            PhpValue result = frame.local(1);
+            source.set(original);
             int mark = frame.mark();
-            PhpString argument = frame.hold(original);
-            PhpString changed = original.set(0, (byte) '9');
-            frame.setLocal(0, changed);
+            PhpString argument = frame.hold(source.toPhpString());
+            PhpString changed = source.toPhpString().set(0, (byte) '9');
+            source.set(changed);
             assertEquals(12, argument.toLong());
             assertEquals(92, changed.toLong());
 
             // 模拟函数原样返回第一个实参，先登记接收槽，再释放临时持有。
-            frame.setLocal(1, argument);
+            result.set(argument);
             frame.releaseTo(mark);
-            assertSame(original, argument);
+            assertSame(original, result.get());
             assertTrue(original.isExclusive());
             assertTrue(changed.isExclusive());
         }
