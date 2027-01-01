@@ -1,5 +1,6 @@
 package top.kmar.p2j.abi.values;
 
+import org.jspecify.annotations.Nullable;
 import top.kmar.p2j.abi.values.string.PhpString;
 
 import java.nio.charset.StandardCharsets;
@@ -43,7 +44,7 @@ public final class PhpInt implements IPhpData {
     }
 
     @Override
-    public boolean equals(Object other) {
+    public boolean equals(@Nullable Object other) {
         return other instanceof PhpInt that && value == that.value;
     }
 

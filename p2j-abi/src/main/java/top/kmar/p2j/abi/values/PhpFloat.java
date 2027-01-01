@@ -1,5 +1,6 @@
 package top.kmar.p2j.abi.values;
 
+import org.jspecify.annotations.Nullable;
 import top.kmar.p2j.abi.values.string.PhpString;
 
 import java.math.BigDecimal;
@@ -91,7 +92,7 @@ public final class PhpFloat implements IPhpData {
 
     /** 与 Double.equals 一致的 Java 值语义，独立于 PHP 比较规则。 */
     @Override
-    public boolean equals(Object other) {
+    public boolean equals(@Nullable Object other) {
         return other instanceof PhpFloat that
                 && Double.doubleToLongBits(value) == Double.doubleToLongBits(that.value);
     }

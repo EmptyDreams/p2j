@@ -1,5 +1,7 @@
 package top.kmar.p2j.abi.containers;
 
+import org.jspecify.annotations.Nullable;
+
 public final class IntWrapper {
 
     private int value;
@@ -21,7 +23,7 @@ public final class IntWrapper {
     }
 
     @Override
-    public boolean equals(Object o) {
+    public boolean equals(@Nullable Object o) {
         if (o == null || getClass() != o.getClass()) return false;
 
         IntWrapper that = (IntWrapper) o;

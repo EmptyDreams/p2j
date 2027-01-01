@@ -1,5 +1,6 @@
 package top.kmar.p2j.abi.values;
 
+import org.jspecify.annotations.Nullable;
 import top.kmar.p2j.abi.values.string.PhpString;
 
 /** PHP null 的唯一数据实例；Java null 不表示合法的 PHP 值。 */
@@ -36,7 +37,7 @@ public final class PhpNull implements IPhpData {
     }
 
     @Override
-    public boolean equals(Object other) {
+    public boolean equals(@Nullable Object other) {
         return other instanceof PhpNull;
     }
 

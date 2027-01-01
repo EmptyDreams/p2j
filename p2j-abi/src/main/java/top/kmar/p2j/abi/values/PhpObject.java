@@ -1,15 +1,16 @@
 package top.kmar.p2j.abi.values;
 
+import org.jspecify.annotations.Nullable;
 import top.kmar.p2j.abi.PhpClass;
 
 import java.util.Map;
 
 public abstract class PhpObject implements IPhpData {
 
-    private Map<String, Object> dynamicProperties;
+    private @Nullable Map<String, Object> dynamicProperties;
 
-    public Object getProperty(PhpClass scope, String name) {
-        return dynamicProperties.get(name);
+    public @Nullable Object getProperty(PhpClass scope, String name) {
+        return dynamicProperties == null ? null : dynamicProperties.get(name);
     }
 
     public int compare(PhpObject other) {
